@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TV settings, one category of the left column (same keys as the root screen: its actions are the same) -->
+<androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory android:title="@string/adblock" app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="player_adblock"
+            android:summary="@string/tv_adblock_summary_1440p"
+            android:title="@string/tv_adblock_swap_title"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="tv_adblock_swap_plus"
+            android:summary="@string/tv_adblock_swap_plus_summary"
+            android:title="@string/tv_adblock_swap_plus_title"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="tv_experimental_adblock"
+            android:summary="@string/tv_adblock_exp_summary"
+            android:title="@string/tv_adblock_exp_title"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="tv_show_adblock_badge"
+            android:summary="@string/mobile_show_adblock_badge_summary"
+            android:title="@string/mobile_show_adblock_badge_title"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/tv_settings_cat_proxies" app:iconSpaceReserved="false">
+
+        <Preference android:key="custom_proxy_settings" android:title="@string/tv_proxy_panel_title" app:iconSpaceReserved="false" app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat android:defaultValue="false" android:key="player_use_stream_proxy" android:title="@string/use_stream_proxies" app:iconSpaceReserved="false" app:singleLineTitle="false" />
+
+        <Preference android:key="stream_proxy_settings" android:title="@string/proxy_settings" app:iconSpaceReserved="false" app:singleLineTitle="false" />
+    </PreferenceCategory>
+
+</androidx.preference.PreferenceScreen>

@@ -1,0 +1,434 @@
+<androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory
+        android:title="@string/player_settings"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="player_frame_rate_matching"
+            android:summary="@string/frame_rate_matching_summary"
+            android:title="@string/frame_rate_matching"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="normal"
+            android:entries="@array/tvHudHeaderSizeEntries"
+            android:entryValues="@array/tvHudHeaderSizeValues"
+            android:key="tv_hud_header_size"
+            android:summary="%s"
+            android:title="@string/tv_hud_header_size"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <Preference
+            android:key="tv_player_clock"
+            android:persistent="false"
+            android:summary="@string/tv_player_clock_summary"
+            android:title="@string/tv_player_clock"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="stop"
+            android:entries="@array/tvBackActionEntries"
+            android:entryValues="@array/tvBackActionValues"
+            android:key="tv_back_action"
+            android:summary="%s"
+            android:title="@string/tv_back_action"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="tv_mini_player_auto_slide"
+            android:summary="@string/tv_mini_player_auto_slide_summary"
+            android:title="@string/tv_mini_player_auto_slide"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="never"
+            android:entries="@array/tvKeepSoundEntries"
+            android:entryValues="@array/tvKeepSoundValues"
+            android:key="tv_keep_sound_on_leave"
+            android:title="@string/tv_keep_sound_on_leave"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="home"
+            android:entries="@array/tvStreamEndActionEntries"
+            android:entryValues="@array/tvStreamEndActionValues"
+            android:key="tv_stream_end_action"
+            android:summary="%s"
+            android:title="@string/tv_stream_end_action"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="tv_oled_protection"
+            android:summary="@string/tv_oled_protection_summary"
+            android:title="@string/tv_oled_protection"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="0"
+            android:entries="@array/tvOledScreensaverTimeoutEntries"
+            android:entryValues="@array/tvOledScreensaverTimeoutValues"
+            android:key="tv_oled_screensaver_timeout"
+            android:summary="@string/tv_oled_screensaver_timeout_summary"
+            android:title="@string/tv_oled_screensaver_timeout"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="100"
+            android:entries="@array/tvOledScreensaverDimEntries"
+            android:entryValues="@array/tvOledScreensaverDimValues"
+            android:key="tv_oled_screensaver_dim"
+            android:summary="%s"
+            android:title="@string/tv_oled_screensaver_dim"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="tv_vod_audio_recovery"
+            android:summary="@string/tv_vod_audio_recovery_summary"
+            android:title="@string/tv_vod_audio_recovery"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="tv_clips_autoplay"
+            android:summary="@string/tv_clips_autoplay_summary"
+            android:title="@string/tv_clips_autoplay"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="tv_sync_vod_history"
+            android:summary="@string/tv_sync_vod_history_summary"
+            android:title="@string/tv_sync_vod_history"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <Preference
+            android:key="tv_multistream_quality"
+            android:persistent="false"
+            android:summary="@string/tv_multistream_quality_summary"
+            android:title="@string/tv_multistream_quality"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <Preference
+            android:key="tv_switcher_rows"
+            android:persistent="false"
+            android:summary="@string/tv_switcher_rows_summary"
+            android:title="@string/tv_switcher_rows"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/tv_settings_remote"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="tv_confirm_exit"
+            android:summary="@string/tv_confirm_exit_summary"
+            android:title="@string/tv_confirm_exit"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <Preference
+            android:key="tv_dpad_shortcuts"
+            android:persistent="false"
+            android:summary="@string/tv_dpad_shortcuts_summary"
+            android:title="@string/tv_dpad_shortcuts"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <Preference
+            android:key="tv_custom_keys"
+            android:persistent="false"
+            android:summary="@string/tv_custom_keys_summary"
+            android:title="@string/tv_custom_keys"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="tv_back_closes_menu"
+            android:summary="@string/tv_back_closes_menu_summary"
+            android:title="@string/tv_back_closes_menu"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="tv_focus_switch"
+            android:summary="@string/tv_focus_switch_summary"
+            android:title="@string/tv_focus_switch"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="tv_disable_soft_keyboard"
+            android:summary="@string/tv_disable_soft_keyboard_summary"
+            android:title="@string/tv_disable_soft_keyboard"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/tv_settings_previews"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="ui_tv_preview"
+            android:title="@string/tv_stream_preview"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="250"
+            android:dependency="ui_tv_preview"
+            android:entries="@array/tvPreviewDelayEntries"
+            android:entryValues="@array/tvPreviewDelayValues"
+            android:key="tv_preview_delay"
+            android:summary="@string/tv_preview_delay_summary"
+            android:title="@string/tv_preview_delay"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:dependency="ui_tv_preview"
+            android:key="ui_tv_preview_sound"
+            android:title="@string/tv_preview_sound"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="tv_card_zoom"
+            android:title="@string/tv_card_zoom"
+            android:summary="@string/tv_card_zoom_summary"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/tv_settings_home"
+        app:iconSpaceReserved="false">
+
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="tv_hide_menu_on_launch"
+            android:summary="@string/tv_hide_menu_on_launch_summary"
+            android:title="@string/tv_hide_menu_on_launch"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="tv_compact_rail"
+            android:summary="@string/tv_compact_rail_summary"
+            android:title="@string/tv_compact_rail"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="tv_hide_menu_stats"
+            android:summary="@string/tv_hide_menu_stats_summary"
+            android:title="@string/tv_hide_menu_stats"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="tv_home_hero"
+            android:summary="@string/tv_home_hero_summary"
+            android:title="@string/tv_home_hero"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="tv_home_greeting"
+            android:summary="@string/tv_home_greeting_summary"
+            android:title="@string/tv_home_greeting"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="tv_home_stats_badge"
+            android:summary="@string/tv_home_stats_badge_summary"
+            android:title="@string/tv_home_stats_badge"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="tv_home_followed_show_all"
+            android:summary="@string/tv_home_followed_show_all_summary"
+            android:title="@string/tv_home_followed_show_all"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <Preference
+            android:key="tv_home_rows"
+            android:persistent="false"
+            android:summary="@string/tv_home_rows_summary"
+            android:title="@string/tv_home_rows"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="all"
+            android:entries="@array/tvRecentChannelsFilterEntries"
+            android:entryValues="@array/tvRecentChannelsFilterValues"
+            android:key="tv_recent_channels_filter"
+            android:summary="%s"
+            android:title="@string/tv_recent_channels_filter"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <Preference
+            android:key="tv_clear_recent_channels"
+            android:persistent="false"
+            android:summary="@string/tv_recent_channels_clear_summary"
+            android:title="@string/tv_recent_channels_clear"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <Preference
+            android:key="tv_favorites"
+            android:title="@string/tv_favorites"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <Preference
+            android:key="tv_blacklist"
+            android:persistent="false"
+            android:summary="@string/tv_blacklist_summary_empty"
+            android:title="@string/tv_blacklist_title"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="violet"
+            android:entries="@array/tvAmbientColorEntries"
+            android:entryValues="@array/tvAmbientColorValues"
+            android:key="tv_ambient_color"
+            android:summary="%s"
+            android:title="@string/tv_ambient_color"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <Preference
+            android:key="tv_wallpaper"
+            android:persistent="false"
+            android:summary="@string/tv_wallpaper_summary"
+            android:title="@string/tv_wallpaper"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="3"
+            android:entries="@array/tvCardSizeEntries"
+            android:entryValues="@array/tvHomeCards"
+            android:key="tv_home_cards"
+            android:summary="%s"
+            android:title="@string/tv_home_cards"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="4"
+            android:entries="@array/tvCardSizeEntries"
+            android:entryValues="@array/tvStreamColumns"
+            android:key="tv_stream_columns"
+            android:summary="%s"
+            android:title="@string/tv_stream_columns"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/tv_live_alerts_category"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="tv_live_alerts"
+            android:summary="@string/tv_live_alerts_summary"
+            android:title="@string/tv_live_alerts"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <ListPreference
+            android:defaultValue="5"
+            android:dependency="tv_live_alerts"
+            android:entries="@array/tvLiveAlertsDurationEntries"
+            android:entryValues="@array/tvLiveAlertsDurationValues"
+            android:key="tv_live_alerts_duration"
+            android:summary="%s"
+            android:title="@string/tv_live_alerts_duration"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/tv_settings_languages"
+        app:iconSpaceReserved="false">
+
+        <MultiSelectListPreference
+            android:entries="@array/gqlUserLanguageEntries"
+            android:entryValues="@array/gqlUserLanguageValues"
+            android:key="tv_home_language_rows"
+            android:summary="@string/tv_home_language_rows_summary"
+            android:title="@string/tv_home_language_rows"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <MultiSelectListPreference
+            android:entries="@array/gqlUserLanguageEntries"
+            android:entryValues="@array/gqlUserLanguageValues"
+            android:key="tv_home_languages"
+            android:summary="@string/tv_home_languages_summary"
+            android:title="@string/tv_home_languages"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+        <MultiSelectListPreference
+            android:entries="@array/gqlUserLanguageEntries"
+            android:entryValues="@array/gqlUserLanguageValues"
+            android:key="tv_default_languages"
+            android:summary="@string/tv_default_languages_summary"
+            android:title="@string/tv_default_languages"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
+    </PreferenceCategory>
+
+</androidx.preference.PreferenceScreen>
