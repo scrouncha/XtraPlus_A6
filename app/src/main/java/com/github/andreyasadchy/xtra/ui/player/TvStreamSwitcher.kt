@@ -771,7 +771,7 @@ object TvStreamSwitcher {
                     val start = adapter.streams.size
                     adapter.streams = adapter.streams + added
                     loadedTabs[tab] = adapter.streams
-                    added.forEach { stream -> stream.channelLogin?.let { seen.putIfAbsent(it, stream) } }
+                    added.forEach { stream -> stream.channelLogin?.let { if (!seen.containsKey(it)) seen[it] = stream } }
                     adapter.notifyItemRangeInserted(start, added.size)
                     if (tab == originTab && selection == null) {
                         activity.onQueueExtended(adapter.streams, source)
@@ -839,7 +839,7 @@ object TvStreamSwitcher {
             moreJob?.cancel()
             preview?.stop()
             setCardsLoadingState(false)
-            list.forEach { stream -> stream.channelLogin?.let { seen.putIfAbsent(it, stream) } }
+            list.forEach { stream -> stream.channelLogin?.let { if (!seen.containsKey(it)) seen[it] = stream } }
             adapter.submitList(list)
             emptyStateView.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
             if (list.isNotEmpty()) {
@@ -1052,8 +1052,8 @@ object TvStreamSwitcher {
             }
         }
 
-        initialStreams.forEach { stream -> stream.channelLogin?.let { seen.putIfAbsent(it, stream) } }
-        streams.forEach { stream -> stream.channelLogin?.let { seen.putIfAbsent(it, stream) } }
+        initialStreams.forEach { stream -> stream.channelLogin?.let { if (!seen.containsKey(it)) seen[it] = stream } }
+        streams.forEach { stream -> stream.channelLogin?.let { if (!seen.containsKey(it)) seen[it] = stream } }
         emptyStateView.visibility = if (initialStreams.isEmpty() && !omitEmptyCurrentTab) View.VISIBLE else View.GONE
 
         var lastMove = 0L

@@ -200,7 +200,7 @@ class ChatViewModel(
     private var pinnedExpiryJob: Job? = null
     val coStreamers = MutableStateFlow<List<com.github.andreyasadchy.xtra.model.ui.Stream>>(emptyList())
     private val sourceRoomCache = ConcurrentHashMap<String, Pair<String?, String?>>()
-    private val pendingSourceRoomLookups = ConcurrentHashMap.newKeySet<String>()
+    private val pendingSourceRoomLookups: MutableSet<String> = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
     private fun updatePinnedMessage(data: PubSubUtils.PinnedChatData?) {
         pinnedExpiryJob?.cancel()

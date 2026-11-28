@@ -1,6 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.tv
 
 import android.content.Context
+import androidx.core.os.ConfigurationCompat
 import androidx.paging.PagingSource
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.graphql.type.Language
@@ -278,7 +279,7 @@ object TvStreamSources {
 
     /** Name of a language in the language of the app ("fr" -> "Français"). */
     fun languageName(context: Context, code: String): String {
-        val locale = context.resources.configuration.locales[0]
+        val locale = ConfigurationCompat.getLocales(context.resources.configuration)[0] ?: java.util.Locale.getDefault()
         val name = java.util.Locale.forLanguageTag(code).getDisplayLanguage(locale)
         return name.takeIf { it.isNotBlank() && it != code }?.replaceFirstChar { it.titlecase(locale) } ?: code.uppercase()
     }

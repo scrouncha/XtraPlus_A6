@@ -31,8 +31,8 @@ object TvSubOnlyVodCache {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cache = ConcurrentHashMap<String, Boolean>()
-    private val inFlight = ConcurrentHashMap.newKeySet<String>()
-    private val pendingQueue = ConcurrentHashMap.newKeySet<String>()
+    private val inFlight: MutableSet<String> = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val pendingQueue: MutableSet<String> = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
     private var debounceJob: Job? = null
 

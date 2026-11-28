@@ -200,6 +200,16 @@
         app:iconSpaceReserved="false"
         app:singleLineTitle="false" />
 
+
+
+
+
+
+
+
+
+
+
     <Preference
         android:key="delete_recent_searches"
         android:title="@string/delete_recent_searches"

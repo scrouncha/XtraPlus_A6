@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.os.ConfigurationCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
@@ -853,8 +854,9 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
 
     /** Name of a language in the language of the app ("fr" -> "Français"). */
     private fun languageName(code: String): String {
-        val name = java.util.Locale.forLanguageTag(code).getDisplayLanguage(resources.configuration.locales[0])
-        return name.takeIf { it.isNotBlank() && it != code }?.replaceFirstChar { it.titlecase(resources.configuration.locales[0]) } ?: code.uppercase()
+        val locale = ConfigurationCompat.getLocales(resources.configuration)[0] ?: java.util.Locale.getDefault()
+        val name = java.util.Locale.forLanguageTag(code).getDisplayLanguage(locale)
+        return name.takeIf { it.isNotBlank() && it != code }?.replaceFirstChar { it.titlecase(locale) } ?: code.uppercase()
     }
 
     /** "Continue watching" and the statistics, read on this device. */

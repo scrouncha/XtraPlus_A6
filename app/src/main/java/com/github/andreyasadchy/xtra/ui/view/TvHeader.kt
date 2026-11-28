@@ -5,6 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.os.ConfigurationCompat
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -378,7 +379,7 @@ object TvHeader {
             // "Sort: viewers ↓ · language": what it does, then what the list is sorted by
             val sortValue = listOfNotNull(sortText?.let { compactSort(context, it) }, filters).joinToString(" · ")
             // French puts a space before the colon
-            val colon = if (context.resources.configuration.locales[0].language == "fr") " : " else ": "
+            val colon = if (ConfigurationCompat.getLocales(context.resources.configuration)[0]?.language == "fr") " : " else ": "
             val sortLabel = context.getString(R.string.sort).let { if (sortValue.isEmpty()) it else it + colon + sortValue }
             right.add(Action("sort", sortLabel, R.drawable.baseline_sort_black_24) { sortBar.performClick() })
         }

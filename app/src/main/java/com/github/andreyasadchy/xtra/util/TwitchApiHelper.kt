@@ -204,22 +204,41 @@ object TwitchApiHelper {
 
     fun formatCount(count: Int, compact: Boolean): String {
         return if (compact) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                NumberFormatter.withLocale(Locale.getDefault())
-                    .notation(Notation.compactShort())
-                    .precision(Precision.maxFraction(1))
-                    .roundingMode(RoundingMode.DOWN)
-                    .format(count)
-                    .toString()
-            } else {
-                val format = CompactDecimalFormat.getInstance(Locale.getDefault(), CompactDecimalFormat.CompactStyle.SHORT)
-                format.maximumFractionDigits = 1
-                format.roundingMode = RoundingMode.DOWN.ordinal
-                format.format(count)
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                    NumberFormatter.withLocale(Locale.getDefault())
+                        .notation(Notation.compactShort())
+                        .precision(Precision.maxFraction(1))
+                        .roundingMode(RoundingMode.DOWN)
+                        .format(count)
+                        .toString()
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.N -> {
+                    val format = CompactDecimalFormat.getInstance(Locale.getDefault(), CompactDecimalFormat.CompactStyle.SHORT)
+                    format.maximumFractionDigits = 1
+                    format.roundingMode = RoundingMode.DOWN.ordinal
+                    format.format(count)
+                }
+                else -> formatCountCompat(count)
             }
         } else {
             NumberFormat.getInstance().format(count)
         }
+    }
+
+    private fun formatCountCompat(count: Int): String {
+        if (count < 1000) return NumberFormat.getInstance().format(count)
+        val (divisor, suffix) = when {
+            count >= 1_000_000_000 -> 1_000_000_000.0 to "B"
+            count >= 1_000_000 -> 1_000_000.0 to "M"
+            else -> 1_000.0 to "K"
+        }
+        val nf = NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+            maximumFractionDigits = 1
+            roundingMode = RoundingMode.DOWN
+            isGroupingUsed = false
+        }
+        return nf.format(count / divisor) + suffix
     }
 
     fun addTokenPrefixGQL(token: String) = "OAuth $token"

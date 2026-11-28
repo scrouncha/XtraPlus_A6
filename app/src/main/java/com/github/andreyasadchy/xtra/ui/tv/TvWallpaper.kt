@@ -25,6 +25,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentDialog
+import androidx.core.graphics.ColorUtils
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -944,7 +945,7 @@ object TvWallpaper {
         canvas.drawRect(0f, 0f, outW.toFloat(), outH.toFloat(), vignettePaint)
 
         if (ambientColor != null) {
-            val light = Color.luminance(ambientColor) > 0.45f
+            val light = ColorUtils.calculateLuminance(ambientColor) > 0.45
             val tintFactor = if (tintMode == TINT_FULL) 0.45f else 1f
             val glowAlpha = ((if (light) 0x22 else 0x34) * (0.45f + 0.55f * visFrac) * tintFactor).roundToInt().coerceIn(0, 96)
             val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1018,7 +1019,7 @@ object TvWallpaper {
             Color.green(accentColor) / 255f,
             Color.blue(accentColor) / 255f,
         )
-        val light = Color.luminance(accentColor) > 0.52f
+        val light = ColorUtils.calculateLuminance(accentColor) > 0.52
         val visNorm = (visibilityPct / 100f).coerceIn(0.10f, 1f)
         val inten = (0.24f + 0.96f * visNorm) * (if (light) 0.80f else 1.0f)
 
@@ -1924,7 +1925,7 @@ object TvWallpaper {
         val canvas = Canvas(out)
 
         val visFrac = (visibilityPct / 100f).coerceIn(0.10f, 1f)
-        val light = Color.luminance(accentColor) > 0.48f
+        val light = ColorUtils.calculateLuminance(accentColor) > 0.48
         val intensity = visFrac * (if (light) 0.76f else 1.0f)
 
         when (styleKey) {

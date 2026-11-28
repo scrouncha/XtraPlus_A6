@@ -343,7 +343,7 @@ object TvResumeHistory {
     private const val ITEMS = "items"
     private const val MAX = 20
 
-    private val knownSubOnlyIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val knownSubOnlyIds: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
     fun markSubOnly(videoId: String?) {
         if (!videoId.isNullOrBlank()) knownSubOnlyIds.add(videoId)

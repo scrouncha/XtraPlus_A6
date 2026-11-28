@@ -68,16 +68,16 @@ object TvEmoteUsage {
         if (trimmed.isEmpty()) return
         ensureLoaded(context)
 
-        var changed = false
-        for (token in trimmed.split(WHITESPACE)) {
-            if (token.isNotEmpty() && token in knownEmoteNames) {
-                counts.compute(token) { _, prev -> (prev ?: 0) + 1 }
-                changed = true
-            }
-        }
-        if (!changed) return
-
         synchronized(this) {
+            var changed = false
+            for (token in trimmed.split(WHITESPACE)) {
+                if (token.isNotEmpty() && token in knownEmoteNames) {
+                    counts[token] = (counts[token] ?: 0) + 1
+                    changed = true
+                }
+            }
+            if (!changed) return
+
             val obj = JSONObject()
             for ((k, v) in counts) {
                 if (v > 0) obj.put(k, v)

@@ -128,7 +128,7 @@ object TvVodAudioRecovery {
         val publishToUi: Boolean = true,
     ) {
         internal val segmentModes = ConcurrentHashMap<String, SegmentMode>()
-        internal val failedToMuted = ConcurrentHashMap.newKeySet<String>()
+        internal val failedToMuted: MutableSet<String> = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
         internal val fallbackByRewrittenUrl = ConcurrentHashMap<String, FallbackEntry>()
         @Volatile
         internal var lastSegments: List<ParsedMutedSegment> = emptyList()

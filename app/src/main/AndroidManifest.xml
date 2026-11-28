@@ -3,6 +3,17 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:installLocation="auto">
 
+    <!-- Allow minSdk 23 (Android 6) despite libraries declaring higher -->
+    <uses-sdk tools:overrideLibrary="
+        androidx.work,
+        androidx.work.runtime,
+        androidx.webkit,
+        androidx.navigation,
+        androidx.navigation.common,
+        androidx.navigation.runtime,
+        androidx.navigation.fragment,
+        androidx.navigation.ui" />
+
     <uses-feature android:name="android.hardware.microphone"
         android:required="false" />
     <uses-feature android:name="android.software.leanback"

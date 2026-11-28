@@ -1587,6 +1587,12 @@ object TvShadowAdblock {
     @Volatile
     private var activeDisplayedChannel: String? = null
 
+    private fun getOrCreateChannelState(login: String): ChannelState {
+        return channels[login] ?: ChannelState(login).let { created ->
+            channels.putIfAbsent(login, created) ?: created
+        }
+    }
+
     /** Returns `"preroll"` or `"midroll"` while Swap+ is actively covering an ad break on [channelLogin]. */
     fun activeRollType(channelLogin: String?): String? {
         val norm = channelLogin?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
@@ -1622,7 +1628,7 @@ object TvShadowAdblock {
             }
             activeDisplayedChannel = norm
         }
-        val state = channels.computeIfAbsent(norm) { ChannelState(it) }
+        val state = getOrCreateChannelState(norm)
         state.closeJob?.cancel()
         state.closeJob = null
         val codecJustSwitched = forceH264 && !state.forceH264
@@ -2170,7 +2176,7 @@ object TvShadowAdblock {
                 variantToChannel[v.url] = login
                 variantToMeta[v.url] = v
             }
-            val state = channels.computeIfAbsent(login) { ChannelState(it) }
+            val state = getOrCreateChannelState(login)
             state.onCodecMismatchForceH264 = onCodecMismatchForceH264
             state.closeJob?.cancel()
             state.closeJob = null
@@ -2210,7 +2216,7 @@ object TvShadowAdblock {
             return filtered
         }
 
-        val state = channels.computeIfAbsent(login) { ChannelState(it) }
+        val state = getOrCreateChannelState(login)
         if (onCodecMismatchForceH264 != null) {
             state.onCodecMismatchForceH264 = onCodecMismatchForceH264
         }

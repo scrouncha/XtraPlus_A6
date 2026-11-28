@@ -60,7 +60,7 @@ object TvCoStreamCache {
     private val byId = ConcurrentHashMap<String, Entry>()
     private val byLogin = ConcurrentHashMap<String, Entry>()
     private val pending = ConcurrentHashMap<String, PendingChannel>()
-    private val inFlight = ConcurrentHashMap.newKeySet<String>()
+    private val inFlight: MutableSet<String> = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
     /** Increments whenever cached co-stream entries change (observed by Compose & Player). */
     val version = MutableStateFlow(0)

@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import androidx.core.os.ConfigurationCompat
 import androidx.core.os.LocaleListCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
@@ -3785,7 +3786,7 @@ class TvSettingsFragment : Fragment() {
 
         @SuppressLint("RestrictedApi")
         private fun parseXmlEntries(context: Context, xmlRes: Int): List<RawXmlEntry> {
-            val cacheKey = "${context.resources.configuration.locales.toLanguageTags()}:$xmlRes"
+            val cacheKey = "${ConfigurationCompat.getLocales(context.resources.configuration).toLanguageTags()}:$xmlRes"
             parsedXmlCache[cacheKey]?.let { return it }
             return synchronized(xmlInflateLock) {
                 parsedXmlCache[cacheKey]?.let { return@synchronized it }

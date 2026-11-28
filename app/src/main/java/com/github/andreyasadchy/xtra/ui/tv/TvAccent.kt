@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.tv
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import androidx.core.graphics.ColorUtils
 
 /**
  * TV: the color of accent of the app, the ambiance color chosen in the Xtra TV settings (violet at first): loading
@@ -62,7 +63,7 @@ object TvAccent {
 
     /** Text over the accent (a badge filled with it): black over a light shade, else white. */
     val onAccent: Int
-        get() = if (Color.luminance(color) > 0.45f) 0xFF111014.toInt() else Color.WHITE
+        get() = if (ColorUtils.calculateLuminance(color) > 0.45) 0xFF111014.toInt() else Color.WHITE
 
     /** The accent darkened until it reads well on the white of a focused item (light shades too: yellow, mint...). */
     private fun readableOnLight(color: Int): Int {
@@ -76,8 +77,8 @@ object TvAccent {
     }
 
     private fun contrast(a: Int, b: Int): Float {
-        val la = Color.luminance(a) + 0.05f
-        val lb = Color.luminance(b) + 0.05f
+        val la = ColorUtils.calculateLuminance(a).toFloat() + 0.05f
+        val lb = ColorUtils.calculateLuminance(b).toFloat() + 0.05f
         return maxOf(la, lb) / minOf(la, lb)
     }
 

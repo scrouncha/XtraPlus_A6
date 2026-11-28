@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.tv.home
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
+import androidx.core.os.ConfigurationCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -324,7 +325,7 @@ object TvHomeRows {
     }
 
     fun languageDisplayName(context: Context, code: String): String {
-        val appLocale = context.resources.configuration.locales[0] ?: Locale.getDefault()
+        val appLocale = ConfigurationCompat.getLocales(context.resources.configuration)[0] ?: Locale.getDefault()
         val name = Locale.forLanguageTag(code).getDisplayLanguage(appLocale)
         return name.takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) }
             ?.replaceFirstChar { it.titlecase(appLocale) }

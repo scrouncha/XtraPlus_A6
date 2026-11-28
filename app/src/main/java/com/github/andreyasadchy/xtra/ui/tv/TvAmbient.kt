@@ -10,6 +10,7 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.TransitionDrawable
 import android.util.LruCache
 import android.view.View
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toBitmap
 import coil3.asDrawable
 import coil3.imageLoader
@@ -121,7 +122,7 @@ object TvAmbient {
         TvWallpaper.createBackground(context, base, ambient)?.let { return it }
         val color = ambient ?: return ColorDrawable(base)
         // a light shade glows less, the background stays dark
-        val light = Color.luminance(color) > 0.45f
+        val light = ColorUtils.calculateLuminance(color) > 0.45
         fun alpha(value: Int) = if (light) value * 3 / 5 else value
         val metrics = context.resources.displayMetrics
         val size = maxOf(metrics.widthPixels, metrics.heightPixels).toFloat()

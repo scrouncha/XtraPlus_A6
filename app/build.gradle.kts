@@ -27,7 +27,7 @@ android {
     defaultConfig {
         // own package: installs next to the original Xtra
         applicationId = "com.github.razenfr.xtratv"
-        minSdk = 24
+        minSdk = 23
         targetSdk = 37
         versionCode = 177
         versionName = "1.4.9.2-tv"
