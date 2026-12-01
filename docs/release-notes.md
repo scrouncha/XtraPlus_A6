@@ -1,4 +1,4 @@
-# XtraPlus 1.4.9.8
+# XtraPlus 1.4.9.8 Android 6
 
 ### Performance & Memory Optimization
 - **Smoother Android TV Home Scrolling**:
@@ -14,6 +14,8 @@
   - Removed obsolete legacy helpers and eliminated over 85% of Kotlin compiler warnings across the codebase with zero functional changes.
 - **Modular Codebase Structure**:
   - Split the three largest UI modules (`MobileBottomSheets`, `TvWallpaper`, and `TvHomeScreen`) into smaller, focused files while preserving 100% of existing behavior and public APIs.
+
+### Android 6 version
 
 ### Install
 Download the 1.4.9.8 APK below and install it over the previous version — your settings and account are kept.

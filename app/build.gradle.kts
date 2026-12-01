@@ -30,7 +30,7 @@ android {
         minSdk = 23
         targetSdk = 37
         versionCode = 183
-        versionName = "1.4.9.8-tv"
+        versionName = "1.4.9.8-tv-a6"
         val releaseNotesFile = rootProject.file("docs/release-notes.md")
         val escapedReleaseNotes = (if (releaseNotesFile.isFile) releaseNotesFile.readText(Charsets.UTF_8) else "")
             .replace("\\", "\\\\")

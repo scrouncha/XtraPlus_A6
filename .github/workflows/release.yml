@@ -41,21 +41,39 @@ jobs:
     - name: Setup Gradle
       if: steps.version.outputs.publish == 'true'
       uses: gradle/actions/setup-gradle@v6
-    - name: Build the release APK
+#    - name: Build the release APK
+#      if: steps.version.outputs.publish == 'true'
+#      run: ./gradlew assembleRelease
+    - name: Build the debug APK
       if: steps.version.outputs.publish == 'true'
-      run: ./gradlew assembleRelease
+      run: ./gradlew assembleDebug
+#    - name: Name the APK
+#      if: steps.version.outputs.publish == 'true'
+#      run: |
+#        tag="${{ steps.version.outputs.tag }}"
+#        cp app/build/outputs/apk/release/app-release.apk "XtraPlus-${tag#v}.apk"
     - name: Name the APK
       if: steps.version.outputs.publish == 'true'
       run: |
         tag="${{ steps.version.outputs.tag }}"
-        cp app/build/outputs/apk/release/app-release.apk "XtraPlus-${tag#v}.apk"
+        cp app/build/outputs/apk/debug/app-debug.apk "XtraPlus-${tag#v}-android6-debug.apk"
     - name: Publish the release
       if: steps.version.outputs.publish == 'true'
       uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ steps.version.outputs.tag }}
         target_commitish: ${{ github.sha }}
-        name: XtraPlus ${{ steps.version.outputs.tag }}
+        name: XtraPlus ${{ steps.version.outputs.tag }} (Android 6 Debug)
         body_path: docs/release-notes.md
         files: XtraPlus-*.apk
         make_latest: true
+#    - name: Publish the release
+#      if: steps.version.outputs.publish == 'true'
+#      uses: softprops/action-gh-release@v2
+#      with:
+#        tag_name: ${{ steps.version.outputs.tag }}
+#        target_commitish: ${{ github.sha }}
+#        name: XtraPlus ${{ steps.version.outputs.tag }}
+#        body_path: docs/release-notes.md
+#        files: XtraPlus-*.apk
+#        make_latest: true
