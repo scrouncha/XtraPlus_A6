@@ -133,6 +133,7 @@
     <string name="time_followed">Time followed</string>
     <string name="alphabetically">Alphabetically</string>
     <string name="last_broadcast">Last broadcast</string>
+    <string name="sort_live_first">Live first</string>
     <string name="order">Order</string>
     <string name="descending">Descending</string>
     <string name="ascending">Ascending</string>
@@ -338,7 +339,7 @@
     <string name="handle_audio_becoming_noisy">Pause when headphones are disconnected</string>
     <string name="proxy_playback_access_token">Proxy playback access token</string>
     <string name="proxy_multivariant_playlist">Proxy multivariant playlist</string>
-    <string name="proxy_media_playlist">Proxy media playlist if ads are detected</string>
+    <string name="proxy_media_playlist">Proxy media playlist</string>
     <string name="proxy_host">Host</string>
     <string name="proxy_port">Port</string>
     <string name="proxy_user">Username</string>
@@ -465,7 +466,11 @@
     <string name="minimize">Minimize</string>
     <string name="player_menu_settings">Player menu settings</string>
     <string name="chapters">Chapters</string>
-    <string name="seek_to_live">Seek to live</string>
+    <string name="seek_to_live">Sync to live</string>
+    <string name="seek_to_live_summary">Shows live latency on a clickable pill to jump back as close to live as possible</string>
+    <string name="synced_to_live">Synced to live</string>
+    <string name="already_at_live_edge">Already as close to live as possible</string>
+    <string name="sync_to_live_ad_unavailable">Sync to live unavailable during an ad</string>
     <string name="audio_compressor">Audio compressor</string>
     <string name="subtitles">Subtitles</string>
     <string name="chat_input_toggle">Chat input toggle</string>
@@ -616,7 +621,7 @@
     <string name="tv_live">LIVE</string>
     <string name="tv_stats_for_nerds">Stats for nerds</string>
     <string name="tv_reload">Reload</string>
-    <string name="tv_go_to_live">Go to live</string>
+    <string name="tv_go_to_live">Sync to live</string>
     <string name="tv_more">More</string>
     <string name="tv_aspect_ratio">Aspect ratio</string>
     <string name="tv_write_message">Write in chat</string>
@@ -951,7 +956,7 @@
     <string name="tv_proxy_mode_always">Always</string>
     <string name="tv_proxy_mode_ads">During ads</string>
     <string name="tv_proxies_1440p">Public proxies stop at 1080p. For 1440p, use a proxy that streams it, or choose \"During ads\" to get it outside of the ads.</string>
-    <string name="tv_adblock_summary_1440p">Temporarily switches to 360p during ads, then restores full quality (1440p supported).</string>
+    <string name="tv_adblock_summary_1440p">Switches to 360p during ads with brief stream interruptions, then restores full quality (1440p supported).</string>
     <string name="tv_chat_sub_prime">Prime</string>
     <string name="tv_chat_sub_tier">Tier %1$d</string>
     <string name="tv_chat_sub">%1$s subscribed</string>
@@ -1518,10 +1523,10 @@
     <string name="tv_chat_qr_regenerate">Regenerate QR link</string>
     <string name="tv_chat_qr_regenerated">New QR link generated — previous devices disconnected</string>
     <string name="tv_chat_qr_reconnect">Reconnect</string>
-    <string name="tv_adblock_swap_desc">Drops to 360p during ads. 1440p supported.</string>
+    <string name="tv_adblock_swap_desc">Drops to 360p with stream cuts during ads. 1440p supported.</string>
     <string name="tv_adblock_swap_plus_title">Adblock (Swap+)</string>
-    <string name="tv_adblock_swap_plus_desc">Seamless, up to 1080p (no 1440p). Uses Swap in multi-stream &amp; PiP.</string>
-    <string name="tv_adblock_swap_plus_summary">Seamlessly replaces ads without freezing or dropping to 360p. Up to 1080p max (1440p not supported). Falls back to Swap in multi-stream and PiP.</string>
+    <string name="tv_adblock_swap_plus_desc">Smooth 1080p even during ads (no 1440p). Uses Swap in multi-stream &amp; PiP.</string>
+    <string name="tv_adblock_swap_plus_summary">Keeps the stream smooth and in 1080p quality during ad breaks, with no interruptions or drop to 360p (1440p not supported). Falls back to Swap in multi-stream and PiP.</string>
     <string name="tv_adblock_vod_desc">~30s delay, no ads. 1440p supported (requires VODs).</string>
     <string name="tv_vod_audio_recovery">Recover muted VOD audio</string>
     <string name="tv_vod_audio_recovery_summary">Attempts to restore DMCA-muted audio in VODs, live DVR rewind, and Adblock (VOD) when the original audio is still available on Twitch (not 100% guaranteed depending on the VOD). Shows green (recovered) and red (muted) ranges on the seek bar.</string>
@@ -1569,8 +1574,8 @@
     <string name="interface_mode_tv">TV</string>
     <string name="interface_mode_mobile">Mobile</string>
     <string name="mobile_accent_color_title">Accent color</string>
-    <string name="mobile_adblock_swap_plus_desc">Seamless stream, up to 1080p max (1440p not supported).</string>
-    <string name="mobile_adblock_swap_plus_summary">Seamlessly replaces ads without freezing or dropping to 360p. Up to 1080p max (1440p not supported).</string>
+    <string name="mobile_adblock_swap_plus_desc">Smooth 1080p even during ads (1440p not supported).</string>
+    <string name="mobile_adblock_swap_plus_summary">Keeps the stream smooth and in 1080p quality during ad breaks, with no interruptions or drop to 360p (1440p not supported).</string>
     <string name="mobile_adblock_vod_desc">~30s delay, no ads. 1440p supported (requires VODs).</string>
     <string name="mobile_adblock_vod_summary">Plays the live stream via its active VOD (~30s behind live) with no ads. 1440p supported (requires VODs enabled on the channel).</string>
     <string name="proxy_protocol">Protocol</string>
@@ -1578,6 +1583,8 @@
     <string name="show_stream_language">Show stream language</string>
     <string name="show_stream_language_summary">Display a small language code badge on stream thumbnails</string>
     <string name="tv_remote_action_scroll_chat">Scroll chat</string>
+    <string name="tv_remote_action_chat_qr">Phone chat (QR)</string>
     <string name="tv_chat_scroll_hint_paused">Chat paused · ▲▼ Scroll · OK Latest · Back Exit</string>
     <string name="tv_chat_scroll_hint_live">Live chat · ▲▼ Scroll · Back Exit</string>
+    <string name="use_gql_recent_messages">Load recent messages from Twitch when logged in</string>
 </resources>

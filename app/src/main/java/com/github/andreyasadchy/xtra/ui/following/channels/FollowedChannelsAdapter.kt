@@ -55,9 +55,9 @@ class FollowedChannelsAdapter(
             with(binding) {
                 val context = fragment.requireContext()
                 val live = item.liveViewers != null
-                userRing?.visibility = if (live) View.VISIBLE else View.INVISIBLE
-                liveBadge?.visibility = if (live) View.VISIBLE else View.GONE
-                favoriteStar?.visibility = if (com.github.andreyasadchy.xtra.ui.tv.TvFavorites.isFavorite(item.login)) View.VISIBLE else View.GONE
+                userRing.visibility = if (live) View.VISIBLE else View.INVISIBLE
+                liveBadge.visibility = if (live) View.VISIBLE else View.GONE
+                favoriteStar.visibility = if (com.github.andreyasadchy.xtra.ui.tv.TvFavorites.isFavorite(item.login)) View.VISIBLE else View.GONE
                 localIcon?.visibility = if (item.localFollow && !item.accountFollow) View.VISIBLE else View.GONE
                 accountText.visibility = View.GONE
                 localText.visibility = View.GONE
@@ -219,15 +219,15 @@ class FollowedChannelsAdapter(
                         localText.visibility = View.GONE
                     }
                     val isTv = com.github.andreyasadchy.xtra.ui.view.TvUi.isTv(context)
-                    if (isTv && liveBadge != null) {
+                    if (isTv) {
                         bindTv(item)
                     } else if (!isTv) {
                         val live = item.liveViewers != null
-                        userRing?.visibility = if (live) View.VISIBLE else View.INVISIBLE
-                        liveBadge?.visibility = if (live) View.VISIBLE else View.GONE
-                        favoriteStar?.visibility = if (com.github.andreyasadchy.xtra.ui.tv.TvFavorites.isFavorite(item.login)) View.VISIBLE else View.GONE
+                        userRing.visibility = if (live) View.VISIBLE else View.INVISIBLE
+                        liveBadge.visibility = if (live) View.VISIBLE else View.GONE
+                        favoriteStar.visibility = if (com.github.andreyasadchy.xtra.ui.tv.TvFavorites.isFavorite(item.login)) View.VISIBLE else View.GONE
                         // Display name clean without duplicate star prefix when favoriteStar icon is present
-                        if (favoriteStar != null && item.name != null) {
+                        if (item.name != null) {
                             username.text = item.name
                         }
                         if (live) {

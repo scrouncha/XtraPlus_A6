@@ -197,8 +197,13 @@ object TvUi {
      */
     fun adapt(view: View, hideToolbarActions: Boolean) {
         // loading circles in the color of accent (the ambiance color of the Xtra TV settings)
-        if (view is android.widget.ProgressBar && com.github.andreyasadchy.xtra.ui.tv.TvAccent.current != null) {
-            view.indeterminateTintList = com.github.andreyasadchy.xtra.ui.tv.TvAccent.colorList
+        if (com.github.andreyasadchy.xtra.ui.tv.TvAccent.current != null) {
+            when (view) {
+                is com.google.android.material.progressindicator.BaseProgressIndicator<*> ->
+                    view.setIndicatorColor(com.github.andreyasadchy.xtra.ui.tv.TvAccent.color)
+                is android.widget.ProgressBar ->
+                    view.indeterminateTintList = com.github.andreyasadchy.xtra.ui.tv.TvAccent.colorList
+            }
         }
         when (view) {
             is AppBarLayout -> {

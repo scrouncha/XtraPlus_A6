@@ -199,6 +199,20 @@
                 </androidx.constraintlayout.widget.ConstraintLayout>
 
                 <TextView
+                    android:id="@+id/offlineTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginTop="7dp"
+                    android:layout_marginEnd="16dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:visibility="gone"
+                    tools:text="Stream title while offline"
+                    tools:visibility="visible" />
+
+                <TextView
                     android:id="@+id/lastBroadcast"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

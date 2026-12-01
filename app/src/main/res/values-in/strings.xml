@@ -112,6 +112,7 @@
     <string name="sort_and_order">Urutan: %1$s. Order: %2$s</string>
     <string name="alphabetically">Menurut abjad</string>
     <string name="last_broadcast">Siaran terakhir</string>
+    <string name="sort_live_first">Siaran langsung dulu</string>
     <string name="order">Urutan</string>
     <string name="descending">Menurun</string>
     <string name="ascending">Naik</string>
@@ -320,7 +321,7 @@
     <string name="handle_audio_becoming_noisy">Pause when headphones are disconnected</string>
     <string name="proxy_playback_access_token">Proxy playback access token</string>
     <string name="proxy_multivariant_playlist">Proxy multivariant playlist</string>
-    <string name="proxy_media_playlist">Proxy media playlist if ads are detected</string>
+    <string name="proxy_media_playlist">Proxy daftar putar media</string>
     <string name="proxy_host">Host</string>
     <string name="proxy_port">Port</string>
     <string name="proxy_user">Username</string>
@@ -447,7 +448,11 @@
     <string name="minimize">Minimize</string>
     <string name="player_menu_settings">Player menu settings</string>
     <string name="chapters">Chapters</string>
-    <string name="seek_to_live">Seek to live</string>
+    <string name="seek_to_live">Sinkronkan ke siaran langsung</string>
+    <string name="seek_to_live_summary">Menampilkan latensi siaran langsung pada tombol yang dapat diklik untuk kembali sedekat mungkin ke siaran langsung</string>
+    <string name="synced_to_live">Tersinkron ke siaran langsung</string>
+    <string name="already_at_live_edge">Sudah sedekat mungkin dengan siaran langsung</string>
+    <string name="sync_to_live_ad_unavailable">Tidak tersedia selama iklan</string>
     <string name="audio_compressor">Audio compressor</string>
     <string name="subtitles">Subtitles</string>
     <string name="chat_input_toggle">Chat input toggle</string>
@@ -598,7 +603,7 @@
     <string name="tv_live">LIVE</string>
     <string name="tv_stats_for_nerds">Statistik untuk nerd</string>
     <string name="tv_reload">Muat ulang</string>
-    <string name="tv_go_to_live">Ke siaran langsung</string>
+    <string name="tv_go_to_live">Sinkronkan ke siaran langsung</string>
     <string name="tv_more">Lainnya</string>
     <string name="tv_aspect_ratio">Rasio aspek</string>
     <string name="tv_write_message">Tulis di chat</string>
@@ -933,7 +938,7 @@
     <string name="tv_proxy_mode_always">Selalu</string>
     <string name="tv_proxy_mode_ads">Saat iklan</string>
     <string name="tv_proxies_1440p">Proxy publik maksimal 1080p. Untuk 1440p, gunakan proxy yang menyiarkannya, atau pilih \"Saat iklan\" agar 1440p tetap di luar iklan.</string>
-    <string name="tv_adblock_summary_1440p">Beralih sementara ke 360p saat iklan, lalu kembali ke kualitas penuh (mendukung 1440p).</string>
+    <string name="tv_adblock_summary_1440p">Beralih ke 360p selama iklan dengan jeda singkat pada siaran, lalu mengembalikan kualitas penuh (mendukung 1440p).</string>
     <string name="tv_chat_sub_prime">Prime</string>
     <string name="tv_chat_sub_tier">Tingkat %1$d</string>
     <string name="tv_chat_sub">%1$s berlangganan</string>
@@ -1499,10 +1504,10 @@
     <string name="tv_chat_qr_regenerate">Buat ulang tautan QR</string>
     <string name="tv_chat_qr_regenerated">Tautan QR baru dibuat — perangkat sebelumnya terputus</string>
     <string name="tv_chat_qr_reconnect">Sambung ulang</string>
-    <string name="tv_adblock_swap_desc">Turun ke 360p saat iklan. Mendukung 1440p.</string>
+    <string name="tv_adblock_swap_desc">Turun ke 360p dengan jeda siaran saat iklan. Mendukung 1440p.</string>
     <string name="tv_adblock_swap_plus_title">Adblock (Swap+)</string>
-    <string name="tv_adblock_swap_plus_desc">Mulus, maks 1080p (tanpa 1440p). Menggunakan Swap di multi-stream &amp; PiP.</string>
-    <string name="tv_adblock_swap_plus_summary">Mengganti iklan secara mulus tanpa macet atau turun ke 360p. Maksimal 1080p (1440p tidak didukung). Di multi-stream dan PiP menggunakan Swap.</string>
+    <string name="tv_adblock_swap_plus_desc">Lancar di 1080p bahkan saat iklan (tanpa 1440p). Pakai Swap di multi-stream &amp; PiP.</string>
+    <string name="tv_adblock_swap_plus_summary">Menjaga siaran tetap lancar dan berkualitas 1080p selama jeda iklan, tanpa putus atau turun ke 360p (tanpa 1440p). Menggunakan Swap di multi-stream dan PiP.</string>
     <string name="tv_adblock_vod_desc">Jeda ~30 dtk, tanpa iklan. Mendukung 1440p (perlu VOD).</string>
     <string name="tv_vod_audio_recovery">Pulihkan audio VOD yang dibisukan</string>
     <string name="tv_vod_audio_recovery_summary">Mencoba memulihkan audio yang dibisukan DMCA di VOD, rewind DVR live, dan Adblock (VOD) jika audio asli masih tersedia di Twitch (tidak 100% berhasil tergantung VOD). Menampilkan area hijau (pulih) dan merah (bisu) di bilah.</string>
@@ -1550,8 +1555,8 @@
     <string name="interface_mode_tv">TV</string>
     <string name="interface_mode_mobile">Seluler</string>
     <string name="mobile_accent_color_title">Warna aksen</string>
-    <string name="mobile_adblock_swap_plus_desc">Stream mulus, maks 1080p (1440p tidak didukung).</string>
-    <string name="mobile_adblock_swap_plus_summary">Mengganti iklan secara mulus tanpa macet atau turun ke 360p. Maksimal 1080p (1440p tidak didukung).</string>
+    <string name="mobile_adblock_swap_plus_desc">Lancar di 1080p bahkan saat iklan (tanpa 1440p).</string>
+    <string name="mobile_adblock_swap_plus_summary">Menjaga siaran tetap lancar dan berkualitas 1080p selama jeda iklan, tanpa putus atau turun ke 360p (tanpa 1440p).</string>
     <string name="mobile_adblock_vod_desc">Jeda ~30 dtk, tanpa iklan. Mendukung 1440p (perlu VOD).</string>
     <string name="mobile_adblock_vod_summary">Memutar siaran langsung melalui VOD aktif (jeda ~30 dtk) tanpa iklan. Mendukung 1440p (memerlukan VOD aktif di saluran).</string>
     <string name="proxy_protocol">Protokol</string>
@@ -1559,6 +1564,8 @@
     <string name="show_stream_language">Tampilkan bahasa stream</string>
     <string name="show_stream_language_summary">Tampilkan lencana kode bahasa kecil pada thumbnail stream</string>
     <string name="tv_remote_action_scroll_chat">Gulir chat</string>
+    <string name="tv_remote_action_chat_qr">Chat di ponsel (QR)</string>
     <string name="tv_chat_scroll_hint_paused">Chat dijeda · ▲▼ Gulir · OK Terbaru · Kembali Keluar</string>
     <string name="tv_chat_scroll_hint_live">Chat langsung · ▲▼ Gulir · Kembali Keluar</string>
+    <string name="use_gql_recent_messages">Muat pesan terbaru dari Twitch saat masuk</string>
 </resources>

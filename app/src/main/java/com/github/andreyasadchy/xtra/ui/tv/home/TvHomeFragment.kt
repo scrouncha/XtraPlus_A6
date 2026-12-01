@@ -145,7 +145,7 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
             onStreamFocused = { stream ->
                 schedulePreview(stream)
                 stream?.let { s ->
-                    context?.let { ctx ->
+                    context.let { ctx ->
                         com.github.andreyasadchy.xtra.ui.tv.TvAmbient.updateFromItem(ctx, s, viewLifecycleOwner.lifecycleScope)
                     }
                 }
@@ -153,7 +153,7 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
             onStreamCardFocus = { owner, stream, focused ->
                 if (focused) {
                     schedulePreview(stream, muted = false, owner = owner)
-                    context?.let { ctx ->
+                    context.let { ctx ->
                         com.github.andreyasadchy.xtra.ui.tv.TvAmbient.updateFromItem(ctx, stream, viewLifecycleOwner.lifecycleScope)
                     }
                 } else if (scheduledOwner === owner && !scheduledMuted) {
@@ -167,7 +167,7 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
             },
             onPictureFocused = { item ->
                 // the other cards of the home (videos, clips, categories): the same dynamic ambiance as the streams
-                context?.let { ctx -> com.github.andreyasadchy.xtra.ui.tv.TvAmbient.updateFromItem(ctx, item, viewLifecycleOwner.lifecycleScope) }
+                context.let { ctx -> com.github.andreyasadchy.xtra.ui.tv.TvAmbient.updateFromItem(ctx, item, viewLifecycleOwner.lifecycleScope) }
             },
             onHeroUnfocused = {
                 // only the video of the banner: the focus may already be on a card, with its own preview
@@ -178,7 +178,7 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
             onHeroFocused = { stream ->
                 // the stream plays in the banner while it has the focus, always without sound
                 schedulePreview(stream, muted = true, owner = heroPreviewOwner)
-                context?.let { ctx ->
+                context.let { ctx ->
                     com.github.andreyasadchy.xtra.ui.tv.TvAmbient.updateFromItem(ctx, stream, viewLifecycleOwner.lifecycleScope)
                 }
             },
@@ -304,7 +304,7 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
                     if (wait > 0L) kotlinx.coroutines.delay(wait)
                     homeRefreshing.value = false
                     homeSweep.intValue++
-                    context?.let { com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(it, R.string.tv_refreshed, android.widget.Toast.LENGTH_SHORT).show() }
+                    context.let { com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(it, R.string.tv_refreshed, android.widget.Toast.LENGTH_SHORT).show() }
                 } else {
                     homeRefreshing.value = false
                 }
@@ -313,7 +313,7 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
         viewLifecycleOwner.lifecycleScope.launch {
             // a video watched in the mini player over the home comes in "Continue watching" right away
             com.github.andreyasadchy.xtra.ui.tv.TvResumeHistory.changes.collect {
-                context?.let { resumeItems.value = com.github.andreyasadchy.xtra.ui.tv.TvResumeHistory.list(it) }
+                context.let { resumeItems.value = com.github.andreyasadchy.xtra.ui.tv.TvResumeHistory.list(it) }
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
@@ -429,7 +429,7 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
                                                     stopPreview()
                                                     findNavController().navigate(
                                                         com.github.andreyasadchy.xtra.ui.top.TopStreamsFragmentDirections.actionGlobalTopFragment(
-                                                            sort = com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog.SORT_RELEVANCE,
+                                                            sort = com.github.andreyasadchy.xtra.ui.tv.TvRecommendedStreams.SORT_SUGGESTED,
                                                             title = getString(R.string.tv_home_row_recommended),
                                                         )
                                                     )
@@ -469,7 +469,21 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
                                     ?.filterNot { video -> isRecording(video, followed) }
                                     ?.takeIf { it.isNotEmpty() }
                                     ?.let { list ->
-                                        add(TvHomeSection.Videos(entry.id, TvHomeRow(getString(R.string.tv_followed_videos_row), list, 0, R.drawable.tv_ic_video_library)))
+                                        add(
+                                            TvHomeSection.Videos(
+                                                entry.id,
+                                                TvHomeRow(
+                                                    title = getString(R.string.tv_followed_videos_row),
+                                                    items = list,
+                                                    seeAllId = 0,
+                                                    icon = R.drawable.tv_ic_video_library,
+                                                    onSeeAll = {
+                                                        stopPreview()
+                                                        (activity as? MainActivity)?.openTvFollowedVideos()
+                                                    },
+                                                )
+                                            )
+                                        )
                                     }
                             }
                             TvHomeRows.ROW_FOLLOWED_CLIPS -> {
@@ -983,7 +997,10 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
         }
         stopPreview()
         val context = context ?: return
-        if (login.isNullOrBlank() || !context.prefs().getBoolean(C.UI_TV_PREVIEW, true) || com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended) {
+        val sideMenuOpen = (activity as? MainActivity)?.isTvSideMenuOpen() == true
+        if (login.isNullOrBlank() || !context.prefs().getBoolean(C.UI_TV_PREVIEW, true) ||
+            com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended || sideMenuOpen
+        ) {
             return
         }
         scheduledLogin = login
@@ -991,8 +1008,15 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
         scheduledOwner = owner
         previewJob = viewLifecycleOwner.lifecycleScope.launch {
             delay(com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.startDelayMs(context))
+            if (com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended ||
+                (activity as? MainActivity)?.isTvSideMenuOpen() == true
+            ) {
+                return@launch
+            }
             val url = com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.getPlaylistUrl(context, login) ?: return@launch
-            if (com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended) {
+            if (com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended ||
+                (activity as? MainActivity)?.isTvSideMenuOpen() == true
+            ) {
                 return@launch
             }
             com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.releaseOthers(this@TvHomeFragment)

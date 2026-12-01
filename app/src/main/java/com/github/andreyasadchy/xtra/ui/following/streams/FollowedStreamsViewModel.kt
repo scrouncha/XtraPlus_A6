@@ -57,7 +57,7 @@ class FollowedStreamsViewModel(
     fun createSource() = FollowedStreamsDataSource(
         userId = applicationContext.tokenPrefs().getString(C.USER_ID, null),
         localChannelFollowsRepository = localChannelFollowsRepository,
-        gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true),
+        gqlHeaders = TwitchApiHelper.getGQLAccountHeaders(applicationContext),
         graphQLRepository = graphQLRepository,
         helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext),
         helixRepository = helixRepository,

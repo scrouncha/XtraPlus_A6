@@ -570,7 +570,7 @@ class StreamDownloadService : LifecycleService() {
             when {
                 networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
                     val httpEngine = if (useProxy) {
-                        xtraModule.getOrCreateProxyHttpEngine(application, proxyHost!!, proxyPort!!, proxyUser, proxyPassword)
+                        xtraModule.getOrCreateProxyHttpEngine(application, proxyHost, proxyPort, proxyUser, proxyPassword)
                     } else {
                         xtraModule.httpEngine.value!!
                     }
@@ -616,7 +616,7 @@ class StreamDownloadService : LifecycleService() {
                 }
                 networkLibrary == C.CRONET && xtraModule.cronetEngine.value != null -> {
                     val cronetEngine = if (useProxy) {
-                        xtraModule.getOrCreateProxyCronetEngine(application, proxyHost!!, proxyPort!!, proxyUser, proxyPassword)
+                        xtraModule.getOrCreateProxyCronetEngine(application, proxyHost, proxyPort, proxyUser, proxyPassword)
                     } else {
                         xtraModule.cronetEngine.value!!
                     }

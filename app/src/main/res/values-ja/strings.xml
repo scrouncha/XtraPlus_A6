@@ -114,6 +114,7 @@
     <string name="time_followed">フォロー日</string>
     <string name="alphabetically">アルファベット順</string>
     <string name="last_broadcast">前回の配信</string>
+    <string name="sort_live_first">ライブを優先</string>
     <string name="order">順序</string>
     <string name="descending">降順</string>
     <string name="ascending">昇順</string>
@@ -319,7 +320,7 @@
     <string name="handle_audio_becoming_noisy">ヘッドフォン切断時に一時停止</string>
     <string name="proxy_playback_access_token">再生アクセストークンをプロキシ</string>
     <string name="proxy_multivariant_playlist">マルチバリアントプレイリストをプロキシ</string>
-    <string name="proxy_media_playlist">広告検出時にメディアプレイリストをプロキシ</string>
+    <string name="proxy_media_playlist">メディアプレイリストをプロキシ経由にする</string>
     <string name="proxy_host">ホスト</string>
     <string name="proxy_port">ポート</string>
     <string name="proxy_user">ユーザー名</string>
@@ -446,7 +447,11 @@
     <string name="minimize">最小化</string>
     <string name="player_menu_settings">プレーヤーメニュー設定</string>
     <string name="chapters">チャプター</string>
-    <string name="seek_to_live">現在位置に戻る</string>
+    <string name="seek_to_live">ライブに同期</string>
+    <string name="seek_to_live_summary">ライブの遅延をクリック可能なバッジに表示し、できるだけリアルタイムに戻します</string>
+    <string name="synced_to_live">ライブに同期しました</string>
+    <string name="already_at_live_edge">すでにライブに最も近い位置です</string>
+    <string name="sync_to_live_ad_unavailable">広告中はライブ同期できません</string>
     <string name="audio_compressor">オーディオコンプレッサー</string>
     <string name="subtitles">サブタイトル</string>
     <string name="chat_input_toggle">チャット入力切り替え</string>
@@ -597,7 +602,7 @@
     <string name="tv_live">LIVE</string>
     <string name="tv_stats_for_nerds">詳細統計</string>
     <string name="tv_reload">再読み込み</string>
-    <string name="tv_go_to_live">ライブへ移動</string>
+    <string name="tv_go_to_live">ライブに同期</string>
     <string name="tv_more">その他</string>
     <string name="tv_aspect_ratio">アスペクト比</string>
     <string name="tv_write_message">チャットに書き込む</string>
@@ -932,7 +937,7 @@
     <string name="tv_proxy_mode_always">常に</string>
     <string name="tv_proxy_mode_ads">広告中のみ</string>
     <string name="tv_proxies_1440p">公開プロキシは1080pまでです。1440pには1440pを配信するプロキシを使うか、「広告中のみ」を選ぶと広告以外で1440pになります。</string>
-    <string name="tv_adblock_summary_1440p">広告中は一時的に360pに切り替え、終了後に元の画質に戻します（1440p対応）。</string>
+    <string name="tv_adblock_summary_1440p">広告中は一時的な途切れを伴い360pに切り替わり、終了後に最高画質へ戻ります（1440p対応）。</string>
     <string name="tv_chat_sub_prime">Prime</string>
     <string name="tv_chat_sub_tier">ティア%1$d</string>
     <string name="tv_chat_sub">%1$sがサブスクしました</string>
@@ -1498,10 +1503,10 @@
     <string name="tv_chat_qr_regenerate">QRリンクを再生成</string>
     <string name="tv_chat_qr_regenerated">新しいQRリンクを生成しました — 以前の端末は切断されました</string>
     <string name="tv_chat_qr_reconnect">再接続</string>
-    <string name="tv_adblock_swap_desc">広告中は360pに低下。1440p対応。</string>
+    <string name="tv_adblock_swap_desc">広告中は途切れを伴い360pに低下。1440p対応。</string>
     <string name="tv_adblock_swap_plus_title">Adblock (Swap+)</string>
-    <string name="tv_adblock_swap_plus_desc">途切れなし・最大1080p（1440p非対応）。マルチストリームとPiPはSwap使用。</string>
-    <string name="tv_adblock_swap_plus_summary">途切れや360p低下なしで広告をシームレスに置換します。最大1080p（1440p非対応）。マルチストリームとPiPではSwapを使用します。</string>
+    <string name="tv_adblock_swap_plus_desc">広告中も1080pで滑らかに再生（1440p非対応）。マルチ・PiP時はSwap使用。</string>
+    <string name="tv_adblock_swap_plus_summary">広告中でも途切れや360pへの低下なく、1080p画質のまま滑らかに再生します（1440p非対応）。マルチストリームとPiPではSwapを使用します。</string>
     <string name="tv_adblock_vod_desc">約30秒遅延・広告なし。1440p対応（VOD有効が必要）。</string>
     <string name="tv_vod_audio_recovery">ミュートされたVOD音声を復元</string>
     <string name="tv_vod_audio_recovery_summary">Twitchに元音声が残っている場合、VOD・ライブDVR巻き戻し・Adblock (VOD) のDMCAミュート音声の復元を試みます（VODによっては100%復元できるわけではありません）。シークバーに緑（復元）と赤（ミュート）を表示します。</string>
@@ -1549,8 +1554,8 @@
     <string name="interface_mode_tv">TV</string>
     <string name="interface_mode_mobile">モバイル</string>
     <string name="mobile_accent_color_title">アクセントカラー</string>
-    <string name="mobile_adblock_swap_plus_desc">途切れなし・最大1080p（1440p非対応）。</string>
-    <string name="mobile_adblock_swap_plus_summary">途切れや360p低下なしで広告をシームレスに置換します。最大1080p（1440p非対応）。</string>
+    <string name="mobile_adblock_swap_plus_desc">広告中も1080pで滑らかに再生（1440p非対応）。</string>
+    <string name="mobile_adblock_swap_plus_summary">広告中でも途切れや360pへの低下なく、1080p画質のまま滑らかに再生します（1440p非対応）。</string>
     <string name="mobile_adblock_vod_desc">約30秒遅延・広告なし。1440p対応（VOD有効が必要）。</string>
     <string name="mobile_adblock_vod_summary">配信中のVOD経由でライブを再生（約30秒遅延）し広告を回避します。1440p対応（チャンネルでVODが有効な場合）。</string>
     <string name="proxy_protocol">プロトコル</string>
@@ -1558,6 +1563,8 @@
     <string name="show_stream_language">配信言語を表示</string>
     <string name="show_stream_language_summary">配信サムネイルに小さな言語コードバッジを表示します</string>
     <string name="tv_remote_action_scroll_chat">チャットをスクロール</string>
+    <string name="tv_remote_action_chat_qr">スマホチャット (QR)</string>
     <string name="tv_chat_scroll_hint_paused">一時停止中 · ▲▼ スクロール · OK 最新へ · 戻る 終了</string>
     <string name="tv_chat_scroll_hint_live">ライブチャット · ▲▼ スクロール · 戻る 終了</string>
+    <string name="use_gql_recent_messages">ログイン時はTwitchから最近のメッセージを読み込む</string>
 </resources>

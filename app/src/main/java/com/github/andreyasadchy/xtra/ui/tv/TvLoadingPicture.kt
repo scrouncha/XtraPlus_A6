@@ -24,7 +24,25 @@ object TvLoadingPicture {
         }
         val context = image.context
         val loader = context.imageLoader
+        val isLivePreview = thumbnail?.contains("/previews-ttv/live_user_") == true
         return scope.launch {
+            if (!isLivePreview) {
+                var shown = false
+                if (!thumbnail.isNullOrBlank() && isCurrent()) {
+                    val result = loader.execute(ImageRequest.Builder(context).data(thumbnail).build())
+                    if (result is SuccessResult && isCurrent()) {
+                        shown = true
+                        image.setImageDrawable(result.image.asDrawable(context.resources))
+                    }
+                }
+                if (!shown && !fallback.isNullOrBlank() && isCurrent()) {
+                    val result = loader.execute(ImageRequest.Builder(context).data(fallback).build())
+                    if (result is SuccessResult && isCurrent()) {
+                        image.setImageDrawable(result.image.asDrawable(context.resources))
+                    }
+                }
+                return@launch
+            }
             var fresh = false
             // a picture put here by this call (a placeholder shown before, like the last picture of the stream left by a
             // switch, does not count: it is replaced)
@@ -45,7 +63,7 @@ object TvLoadingPicture {
                 }
             }
             // meanwhile the newest copy already loaded by the cards, without the network
-            val candidates = (thumbnail?.let { TvThumbnails.cachedCandidates(it) } ?: emptyList()) + listOfNotNull(fallback)
+            val candidates = TvThumbnails.cachedCandidates(thumbnail) + listOfNotNull(fallback)
             for (url in candidates) {
                 if (fresh || !isCurrent()) break
                 val result = loader.execute(ImageRequest.Builder(context).data(url).networkCachePolicy(CachePolicy.DISABLED).build())

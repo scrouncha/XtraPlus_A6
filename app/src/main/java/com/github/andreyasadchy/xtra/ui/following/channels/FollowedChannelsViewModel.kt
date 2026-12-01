@@ -40,7 +40,7 @@ class FollowedChannelsViewModel(
     val sortText = MutableStateFlow<CharSequence?>(null)
 
     val sort: String
-        get() = filter.value?.sort ?: FollowedChannelsSortDialog.SORT_LAST_BROADCAST
+        get() = filter.value?.sort ?: FollowedChannelsSortDialog.SORT_LIVE_FIRST
     val order: String
         get() = filter.value?.order ?: FollowedChannelsSortDialog.ORDER_DESC
 
@@ -65,13 +65,13 @@ class FollowedChannelsViewModel(
                 localChannelFollowsRepository = localChannelFollowsRepository,
                 offlineVideosRepository = offlineVideosRepository,
                 bookmarksRepository = bookmarksRepository,
-                gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true),
+                gqlHeaders = TwitchApiHelper.getGQLAccountHeaders(applicationContext),
                 graphQLRepository = graphQLRepository,
                 helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext),
                 helixRepository = helixRepository,
                 enableIntegrity = applicationContext.prefs().getBoolean(C.ENABLE_INTEGRITY, false),
                 networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                liveFirst = true,
+                liveFirst = sort == FollowedChannelsSortDialog.SORT_LIVE_FIRST,
                 favorites = com.github.andreyasadchy.xtra.ui.tv.TvFavorites.run {
                     load(applicationContext)
                     items.value.map { it.login }

@@ -114,6 +114,7 @@
     <string name="time_followed">Temps de suivi</string>
     <string name="alphabetically">Alphabétiquement</string>
     <string name="last_broadcast">Dernière diffusion</string>
+    <string name="sort_live_first">Live en premier</string>
     <string name="order">Ordre</string>
     <string name="descending">Descendant</string>
     <string name="ascending">Ascendant</string>
@@ -319,7 +320,7 @@
     <string name="handle_audio_becoming_noisy">Mettre en pause lorsque les écouteurs sont déconnectés</string>
     <string name="proxy_playback_access_token">Jeton d\'accès à la lecture par proxy</string>
     <string name="proxy_multivariant_playlist">Proxy playlist multivariée</string>
-    <string name="proxy_media_playlist">Proxy playlist média si des publicités sont détectées</string>
+    <string name="proxy_media_playlist">Proxy playlist média</string>
     <string name="proxy_host">Hôte</string>
     <string name="proxy_port">Port</string>
     <string name="proxy_user">Nom d\'utilisateur</string>
@@ -446,7 +447,11 @@
     <string name="minimize">Réduire</string>
     <string name="player_menu_settings">Paramètres du menu du lecteur</string>
     <string name="chapters">Chapitres</string>
-    <string name="seek_to_live">Aller au direct</string>
+    <string name="seek_to_live">Recaler sur le direct</string>
+    <string name="seek_to_live_summary">Affiche la latence du direct sur une pastille cliquable pour revenir au plus près du direct</string>
+    <string name="synced_to_live">Direct recalé</string>
+    <string name="already_at_live_edge">Déjà au plus près du direct</string>
+    <string name="sync_to_live_ad_unavailable">Recalage indisponible pendant une pub</string>
     <string name="audio_compressor">Compresseur audio</string>
     <string name="subtitles">Sous-titres</string>
     <string name="chat_input_toggle">Basculer l\'input du chat</string>
@@ -597,7 +602,7 @@
     <string name="tv_live">DIRECT</string>
     <string name="tv_stats_for_nerds">Stats pour les geeks</string>
     <string name="tv_reload">Recharger</string>
-    <string name="tv_go_to_live">Aller au direct</string>
+    <string name="tv_go_to_live">Recaler sur le direct</string>
     <string name="tv_more">Plus</string>
     <string name="tv_aspect_ratio">Format d\'image</string>
     <string name="tv_write_message">Écrire dans le chat</string>
@@ -925,14 +930,14 @@
     <string name="tv_chat_band_overlay">Sur le stream</string>
     <string name="tv_badge_today">%1$s regardées aujourd\'hui</string>
     <string name="tv_badge_streak">%1$d jours d\'affilée</string>
-    <string name="tv_badge_top_week">%1$s, ton plus regardé cette semaine</string>
+    <string name="tv_badge_top_week">Plus regardé cette semaine : %1$s</string>
     <string name="tv_badge_ads_week">%1$d pubs bloquées cette semaine</string>
     <string name="tv_badge_streams_today">%1$d streams lancés aujourd\'hui</string>
     <string name="tv_proxy_mode">Utilisation</string>
     <string name="tv_proxy_mode_always">Toujours</string>
     <string name="tv_proxy_mode_ads">Pendant les pubs</string>
     <string name="tv_proxies_1440p">Les proxys publics s\'arrêtent au 1080p. Pour le 1440p, utilise un proxy qui le diffuse, ou choisis \"Pendant les pubs\" pour l\'avoir en dehors des pubs.</string>
-    <string name="tv_adblock_summary_1440p">Passe temporairement en 360p pendant les publicités puis revient en qualité maximale (compatible 1440p).</string>
+    <string name="tv_adblock_summary_1440p">Bascule en 360p pendant les publicités avec des coupures du flux, puis revient en qualité maximale (compatible 1440p).</string>
     <string name="tv_chat_sub_prime">Prime</string>
     <string name="tv_chat_sub_tier">Palier %1$d</string>
     <string name="tv_chat_sub">%1$s s\'est abonné</string>
@@ -1498,10 +1503,10 @@
     <string name="tv_chat_qr_regenerate">Régénérer le lien QR</string>
     <string name="tv_chat_qr_regenerated">Nouveau lien QR généré — anciens appareils déconnectés</string>
     <string name="tv_chat_qr_reconnect">Reconnecter</string>
-    <string name="tv_adblock_swap_desc">Bascule en 360p pendant les pubs. Compatible 1440p.</string>
+    <string name="tv_adblock_swap_desc">Bascule en 360p avec coupures du flux pendant les pubs. Compatible 1440p.</string>
     <string name="tv_adblock_swap_plus_title">Adblock (Swap+)</string>
-    <string name="tv_adblock_swap_plus_desc">Sans coupure, 1080p max (pas de 1440p). Swap utilisé en multi-stream &amp; PiP.</string>
-    <string name="tv_adblock_swap_plus_summary">Remplace les publicités à la volée sans coupure ni baisse en 360p. Limité au 1080p max (non compatible 1440p). En multi-stream et PiP, le mode Swap prend le relais.</string>
+    <string name="tv_adblock_swap_plus_desc">Fluide en 1080p même pendant les pubs (pas de 1440p). Swap en multi-stream &amp; PiP.</string>
+    <string name="tv_adblock_swap_plus_summary">Garde le flux fluide et en qualité 1080p pendant les coupures pub, sans interruption ni baisse en 360p (non compatible 1440p). En multi-stream et PiP, le mode Swap prend le relais.</string>
     <string name="tv_adblock_vod_desc">~30 s de retard, zéro pub. Compatible 1440p (nécessite les VODs).</string>
     <string name="tv_vod_audio_recovery">Récupérer l\'audio coupé des VOD</string>
     <string name="tv_vod_audio_recovery_summary">Tente de restaurer l\'audio coupé (DMCA) dans les VOD, le retour arrière DVR et Adblock (VOD) si l\'audio d\'origine est encore disponible chez Twitch (ne fonctionne pas à 100 % selon les VOD). Affiche les zones vertes (récupérées) et rouges (coupées) sur la barre.</string>
@@ -1549,8 +1554,8 @@
     <string name="interface_mode_tv">TV</string>
     <string name="interface_mode_mobile">Mobile</string>
     <string name="mobile_accent_color_title">Couleur d\'accentuation</string>
-    <string name="mobile_adblock_swap_plus_desc">Flux sans coupure en 1080p max (non compatible 1440p).</string>
-    <string name="mobile_adblock_swap_plus_summary">Remplace les publicités à la volée sans coupure ni baisse en 360p. Limité au 1080p max (non compatible 1440p).</string>
+    <string name="mobile_adblock_swap_plus_desc">Fluide en 1080p même pendant les pubs (non compatible 1440p).</string>
+    <string name="mobile_adblock_swap_plus_summary">Garde le flux fluide et en qualité 1080p pendant les coupures pub, sans interruption ni baisse en 360p (non compatible 1440p).</string>
     <string name="mobile_adblock_vod_desc">~30 s de retard, zéro pub. Compatible 1440p (nécessite les VODs).</string>
     <string name="mobile_adblock_vod_summary">Lit le live depuis la VOD en cours (~30 s de retard) pour éviter les pubs. Compatible 1440p (nécessite les VODs actives sur la chaîne).</string>
     <string name="proxy_protocol">Protocole</string>
@@ -1558,6 +1563,8 @@
     <string name="show_stream_language">Afficher la langue du stream</string>
     <string name="show_stream_language_summary">Affiche un petit badge de code langue sur les miniatures de streams</string>
     <string name="tv_remote_action_scroll_chat">Défiler le chat</string>
+    <string name="tv_remote_action_chat_qr">Chat sur téléphone (QR)</string>
     <string name="tv_chat_scroll_hint_paused">Chat en pause · ▲▼ Défiler · OK Direct · Retour Quitter</string>
     <string name="tv_chat_scroll_hint_live">Chat en direct · ▲▼ Défiler · Retour Quitter</string>
+    <string name="use_gql_recent_messages">Charger les messages récents depuis Twitch (connecté)</string>
 </resources>

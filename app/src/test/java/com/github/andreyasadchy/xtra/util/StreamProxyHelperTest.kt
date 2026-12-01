@@ -244,11 +244,32 @@ class StreamProxyHelperTest {
                 assertEquals(200, resp.code)
                 assertEquals("FILTERED4-OK", resp.body.string())
             }
+            // Direct segment request must NOT hit the SOCKS4a proxy
             assertEquals(1, proxy.handledConnections.get())
         } finally {
             proxy.close()
             target.close()
         }
+    }
+
+    @Test
+    fun playlistHostRegexesMatchTwitchPlaylistsAndExcludeVideoSegments() {
+        val multivariant = Regex(com.github.andreyasadchy.xtra.ui.player.ExoPlayerService.MULTIVARIANT_PLAYLIST_REGEX)
+        val media = Regex(com.github.andreyasadchy.xtra.ui.player.ExoPlayerService.MEDIA_PLAYLIST_REGEX)
+
+        assertTrue(multivariant.matches("usher.ttvnw.net"))
+        assertFalse(multivariant.matches("euw31.playlist.ttvnw.net"))
+
+        assertTrue(media.matches("euw31.playlist.ttvnw.net"))
+        assertTrue(media.matches("us-west-2.edge.playlist.live-video.net"))
+        assertTrue(media.matches("video-weaver.cdg05.hls.ttvnw.net"))
+        assertTrue(media.matches("video-weaver.iad03.hls.live-video.net"))
+
+        // Video segment servers must stay direct (not proxied)
+        assertFalse(media.matches("video-edge-c2c444.cdg05.abs.hls.ttvnw.net"))
+        assertFalse(media.matches("d2nvs31859zcd8.cloudfront.net"))
+        assertFalse(media.matches("usher.ttvnw.net"))
+        assertFalse(media.matches("gql.twitch.tv"))
     }
 
     private class LocalTestServer(

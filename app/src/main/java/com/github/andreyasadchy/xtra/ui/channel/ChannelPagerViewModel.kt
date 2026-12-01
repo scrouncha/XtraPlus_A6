@@ -112,6 +112,7 @@ class ChannelPagerViewModel(
                             followerCount = it.followers?.totalCount,
                             bannerImageURL = it.bannerImageURL,
                             lastBroadcast = it.lastBroadcast?.startedAt?.toString(),
+                            broadcastTitle = it.broadcastSettings?.title?.trim()?.takeIf { t -> t.isNotEmpty() },
                         )
                     }
                 } catch (e: Exception) {

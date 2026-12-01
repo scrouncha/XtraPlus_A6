@@ -124,7 +124,7 @@ class VideosAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
         fun bindSubOnlyBadge(item: Video?) {
             val isSub = item != null && (item.subOnly || com.github.andreyasadchy.xtra.ui.tv.TvSubOnlyVodCache.isSubOnly(item.id))
-            binding.subOnlyBadge?.visibility = if (isSub) View.VISIBLE else View.GONE
+            binding.subOnlyBadge.visibility = if (isSub) View.VISIBLE else View.GONE
         }
 
         fun bind(item: Video?) {
@@ -193,15 +193,13 @@ class VideosAdapter(
                         }
                         true
                     }
-                    // TV: a video without picture yet ("?" of Twitch): the avatar of the streamer, over its blurred copy
-                    val missing = thumbnailAvatar != null && com.github.andreyasadchy.xtra.ui.tv.TvVideoThumbnail.isMissing(item.thumbnailURL)
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                        thumbnail.setRenderEffect(if (missing && item.channelImage != null) android.graphics.RenderEffect.createBlurEffect(40f, 40f, android.graphics.Shader.TileMode.CLAMP) else null)
-                    }
+                    // Video without picture yet ("?" of Twitch): streamer avatar over a pre-blurred copy
+                    // Pre-blurring via Coil avoids Android 12+ RenderEffect bleed past the 16:9 ImageView bounds
+                    val missing = com.github.andreyasadchy.xtra.ui.tv.TvVideoThumbnail.isMissing(item.thumbnailURL)
                     thumbnail.alpha = if (missing) 0.55f else 1f
-                    thumbnailAvatar?.visibility = if (missing && item.channelImage != null) View.VISIBLE else View.GONE
+                    thumbnailAvatar.visibility = if (missing && item.channelImage != null) View.VISIBLE else View.GONE
                     if (missing && item.channelImage != null) {
-                        thumbnailAvatar?.let { avatar ->
+                        thumbnailAvatar.let { avatar ->
                             fragment.requireContext().imageLoader.enqueue(
                                 ImageRequest.Builder(fragment.requireContext()).apply {
                                     data(item.channelImage)
@@ -214,6 +212,9 @@ class VideosAdapter(
                     fragment.requireContext().imageLoader.enqueue(
                         ImageRequest.Builder(fragment.requireContext()).apply {
                             data(if (missing) item.channelImage else item.thumbnail)
+                            if (missing && item.channelImage != null) {
+                                transformations(com.github.andreyasadchy.xtra.ui.view.TvCards.BlurTransformation)
+                            }
                             if (isTv) size(480, 270)
                             if (!isTv) diskCachePolicy(CachePolicy.DISABLED)
                             crossfade(!isTv)
@@ -358,6 +359,7 @@ class VideosAdapter(
                             primaryBadges = listOf(duration, subOnlyBadge),
                             secondaryBadges = listOf(views, date, type),
                             optionsButton = options,
+                            compactHiddenBadges = listOf(type),
                         )
                     }
                     options.setOnClickListener { it ->

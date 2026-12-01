@@ -226,7 +226,7 @@ object TvCoStreamCache {
                             thumbnailURL = st.previewImageURL,
                             createdAt = st.createdAt?.toString(),
                             viewerCount = st.viewersCount,
-                            tags = st.freeformTags?.mapNotNull { it?.name },
+                            tags = st.freeformTags?.mapNotNull { it.name },
                         )
                         liveById[uid] = mapped
                         liveByLogin[ulogin.lowercase()] = mapped
@@ -257,7 +257,7 @@ object TvCoStreamCache {
                             thumbnailURL = st.previewImageURL,
                             createdAt = st.createdAt?.toString(),
                             viewerCount = st.viewersCount,
-                            tags = st.freeformTags?.mapNotNull { it?.name },
+                            tags = st.freeformTags?.mapNotNull { it.name },
                         )
                         liveById[uid] = mapped
                         liveByLogin[ulogin.lowercase()] = mapped
@@ -364,7 +364,7 @@ object TvCoStreamCache {
                             thumbnailURL = st.previewImageURL,
                             createdAt = st.createdAt?.toString(),
                             viewerCount = st.viewersCount,
-                            tags = st.freeformTags?.mapNotNull { it?.name },
+                            tags = st.freeformTags?.mapNotNull { it.name },
                         )
                     }
                 }
@@ -392,7 +392,7 @@ object TvCoStreamCache {
                             thumbnailURL = st.previewImageURL,
                             createdAt = st.createdAt?.toString(),
                             viewerCount = st.viewersCount,
-                            tags = st.freeformTags?.mapNotNull { it?.name },
+                            tags = st.freeformTags?.mapNotNull { it.name },
                         )
                     }
                 }

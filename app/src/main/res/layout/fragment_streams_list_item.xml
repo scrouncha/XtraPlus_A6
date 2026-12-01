@@ -20,10 +20,20 @@
                 android:id="@+id/thumbnail"
                 style="@style/Thumbnail"
                 android:visibility="gone"
+                app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
                 tools:src="@tools:sample/backgrounds/scenic"
                 tools:visibility="visible" />
+
+            <View
+                android:id="@+id/thumbnailBottomScrim"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:background="@drawable/mobile_thumbnail_bottom_scrim"
+                app:layout_constraintBottom_toBottomOf="@id/thumbnail"
+                app:layout_constraintEnd_toEndOf="@id/thumbnail"
+                app:layout_constraintStart_toStartOf="@id/thumbnail" />
 
             <TextView
                 android:id="@+id/mobileLiveBadge"
@@ -32,6 +42,8 @@
                 android:layout_marginStart="8dp"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/mobile_live_badge_bg"
+                android:drawablePadding="4dp"
+                android:gravity="center_vertical"
                 android:paddingStart="7dp"
                 android:paddingTop="2dp"
                 android:paddingEnd="7dp"
@@ -40,6 +52,7 @@
                 android:textColor="@android:color/white"
                 android:textSize="10.5sp"
                 android:textStyle="bold"
+                app:drawableStartCompat="@drawable/ic_live_dot_small"
                 app:layout_constraintStart_toStartOf="@id/thumbnail"
                 app:layout_constraintTop_toTopOf="@id/thumbnail" />
 
@@ -48,10 +61,14 @@
                 style="@style/ThumbnailItem"
                 android:layout_marginStart="8dp"
                 android:layout_marginBottom="8dp"
+                android:drawablePadding="4dp"
+                android:gravity="center_vertical"
                 android:visibility="gone"
+                app:drawableStartCompat="@drawable/ic_eye_badge_small"
+                app:drawableTint="@android:color/white"
                 app:layout_constraintBottom_toBottomOf="@+id/thumbnail"
                 app:layout_constraintStart_toStartOf="parent"
-                tools:text="133769 viewers"
+                tools:text="13.3K"
                 tools:visibility="visible" />
 
             <com.github.andreyasadchy.xtra.ui.view.TextWithShadow
@@ -59,10 +76,11 @@
                 style="@style/ThumbnailItem"
                 android:layout_marginEnd="8dp"
                 android:layout_marginBottom="8dp"
+                android:gravity="center_vertical"
                 android:visibility="gone"
                 app:layout_constraintBottom_toBottomOf="@+id/thumbnail"
                 app:layout_constraintEnd_toEndOf="parent"
-                tools:text="8:21:33 uptime"
+                tools:text="1 h 21"
                 tools:visibility="visible" />
 
             <com.github.andreyasadchy.xtra.ui.view.TextWithShadow
@@ -70,10 +88,11 @@
                 style="@style/ThumbnailItem"
                 android:layout_marginTop="8dp"
                 android:layout_marginEnd="8dp"
+                android:gravity="center_vertical"
                 android:visibility="gone"
                 app:layout_constraintEnd_toEndOf="@+id/thumbnail"
                 app:layout_constraintTop_toTopOf="@+id/thumbnail"
-                tools:text="EN"
+                tools:text="FR"
                 tools:visibility="visible" />
 
             <ImageView
@@ -96,7 +115,7 @@
                 android:layout_marginStart="12dp"
                 android:layout_marginTop="10dp"
                 android:layout_marginEnd="12dp"
-                android:layout_marginBottom="10dp"
+                android:layout_marginBottom="12dp"
                 android:orientation="vertical"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
@@ -133,6 +152,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
+                    android:paddingBottom="2dp"
                     android:textAppearance="?attr/textAppearanceBodyMedium"
                     android:textColor="?android:attr/textColorSecondary"
                     android:visibility="gone"

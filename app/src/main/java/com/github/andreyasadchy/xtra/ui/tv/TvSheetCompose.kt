@@ -90,7 +90,7 @@ object TvSheetCompose {
             view is ImageView -> if (view.isClickable) {
                 // remove button next to a button (delete the saved sort)
                 val neighbor = (view.parent as? ViewGroup)?.let { parent ->
-                    (0 until parent.childCount).map { parent.getChildAt(it) }.filterIsInstance<TextView>().firstOrNull { it !== view }
+                    (0 until parent.childCount).map { parent.getChildAt(it) }.filterIsInstance<TextView>().firstOrNull()
                 }
                 val label = view.contentDescription?.toString()
                     ?: listOfNotNull(view.context.getString(R.string.delete), neighbor?.text?.toString()).joinToString(" · ")

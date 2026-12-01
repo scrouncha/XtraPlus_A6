@@ -115,6 +115,7 @@
     <string name="time_followed">Takip süresi</string>
     <string name="alphabetically">Alfabetik</string>
     <string name="last_broadcast">Son yayın</string>
+    <string name="sort_live_first">Önce canlı yayınlar</string>
     <string name="order">Düzen</string>
     <string name="descending">Azalan</string>
     <string name="ascending">Artan</string>
@@ -320,7 +321,7 @@
     <string name="handle_audio_becoming_noisy">Kulaklık çıkarıldığında duraklat</string>
     <string name="proxy_playback_access_token">Oynatma erişim token\'ını proxy\'le</string>
     <string name="proxy_multivariant_playlist">Çok değişkenli oynatma listesini proxy\'le</string>
-    <string name="proxy_media_playlist">Reklam algılanırsa medya oynatma listesini proxy\'le</string>
+    <string name="proxy_media_playlist">Medya oynatma listesi proxy\'si</string>
     <string name="proxy_host">Sunucu</string>
     <string name="proxy_port">Port</string>
     <string name="proxy_user">Kullanıcı adı</string>
@@ -447,7 +448,11 @@
     <string name="minimize">Simge Durumuna Küçült</string>
     <string name="player_menu_settings">Oynatıcı menü ayarları</string>
     <string name="chapters">Bölümler</string>
-    <string name="seek_to_live">Canlıya git</string>
+    <string name="seek_to_live">Canlıya eşitle</string>
+    <string name="seek_to_live_summary">Canlı yayın gecikmesini, canlı yayına olabildiğince yakın dönmek için tıklanabilir bir rozette gösterir</string>
+    <string name="synced_to_live">Canlıya eşitlendi</string>
+    <string name="already_at_live_edge">Zaten canlı yayına en yakın noktadasınız</string>
+    <string name="sync_to_live_ad_unavailable">Reklam sırasında kullanılamaz</string>
     <string name="audio_compressor">Ses sıkıştırıcı</string>
     <string name="subtitles">Altyazılar</string>
     <string name="chat_input_toggle">Sohbet girişi aç/kapat</string>
@@ -598,7 +603,7 @@
     <string name="tv_live">CANLI</string>
     <string name="tv_stats_for_nerds">Meraklısı için istatistikler</string>
     <string name="tv_reload">Yeniden yükle</string>
-    <string name="tv_go_to_live">Canlıya git</string>
+    <string name="tv_go_to_live">Canlıya eşitle</string>
     <string name="tv_more">Daha fazla</string>
     <string name="tv_aspect_ratio">En boy oranı</string>
     <string name="tv_write_message">Sohbete yaz</string>
@@ -933,7 +938,7 @@
     <string name="tv_proxy_mode_always">Her zaman</string>
     <string name="tv_proxy_mode_ads">Reklamlarda</string>
     <string name="tv_proxies_1440p">Herkese açık proxy\'ler 1080p ile sınırlı. 1440p için onu yayınlayan bir proxy kullan ya da reklamlar dışında 1440p için \"Reklamlarda\" seçeneğini seç.</string>
-    <string name="tv_adblock_summary_1440p">Reklamlar sırasında geçici olarak 360p\'ye geçer, ardından tam kaliteye döner (1440p desteklenir).</string>
+    <string name="tv_adblock_summary_1440p">Reklamlar sırasında kısa yayın kesintileriyle 360p\'ye geçer, ardından tam kaliteyi geri yükler (1440p desteklenir).</string>
     <string name="tv_chat_sub_prime">Prime</string>
     <string name="tv_chat_sub_tier">Seviye %1$d</string>
     <string name="tv_chat_sub">%1$s abone oldu</string>
@@ -1499,10 +1504,10 @@
     <string name="tv_chat_qr_regenerate">QR bağlantısını yenile</string>
     <string name="tv_chat_qr_regenerated">Yeni QR bağlantısı oluşturuldu — önceki cihazların bağlantısı kesildi</string>
     <string name="tv_chat_qr_reconnect">Yeniden bağlan</string>
-    <string name="tv_adblock_swap_desc">Reklamlarda 360p\'ye düşer. 1440p desteklenir.</string>
+    <string name="tv_adblock_swap_desc">Reklamlarda yayın kesintileriyle 360p\'ye düşer. 1440p desteklenir.</string>
     <string name="tv_adblock_swap_plus_title">Adblock (Swap+)</string>
-    <string name="tv_adblock_swap_plus_desc">Kesintisiz, en fazla 1080p (1440p yok). Çoklu yayın ve PiP\'te Swap kullanılır.</string>
-    <string name="tv_adblock_swap_plus_summary">Reklamları donmadan veya 360p\'ye düşmeden değiştirir. En fazla 1080p (1440p desteklenmez). Çoklu yayın ve PiP\'te Swap devreye girer.</string>
+    <string name="tv_adblock_swap_plus_desc">Reklamlarda bile akıcı 1080p (1440p yok). Çoklu yayın ve PiP\'te Swap kullanır.</string>
+    <string name="tv_adblock_swap_plus_summary">Reklam aralarında kesinti veya 360p\'ye düşüş olmadan yayını akıcı ve 1080p kalitede tutar (1440p desteklenmez). Çoklu yayın ve PiP\'te Swap kullanır.</string>
     <string name="tv_adblock_vod_desc">~30 sn gecikme, reklamsız. 1440p desteklenir (VOD gerekir).</string>
     <string name="tv_vod_audio_recovery">Sessize alınan VOD sesini kurtar</string>
     <string name="tv_vod_audio_recovery_summary">Orijinal ses Twitch\'te hâlâ mevcutsa VOD, canlı DVR geri sarma ve Adblock (VOD) içindeki DMCA sessiz bölümlerini kurtarmayı dener (VOD\'a bağlı olarak %100 garanti değildir). Çubukta yeşil (kurtarıldı) ve kırmızı (sessiz) alanları gösterir.</string>
@@ -1550,8 +1555,8 @@
     <string name="interface_mode_tv">TV</string>
     <string name="interface_mode_mobile">Mobil</string>
     <string name="mobile_accent_color_title">Vurgu rengi</string>
-    <string name="mobile_adblock_swap_plus_desc">Kesintisiz yayın, en fazla 1080p (1440p desteklenmez).</string>
-    <string name="mobile_adblock_swap_plus_summary">Reklamları donmadan veya 360p\'ye düşmeden değiştirir. En fazla 1080p (1440p desteklenmez).</string>
+    <string name="mobile_adblock_swap_plus_desc">Reklamlarda bile akıcı 1080p (1440p desteklenmez).</string>
+    <string name="mobile_adblock_swap_plus_summary">Reklam aralarında kesinti veya 360p\'ye düşüş olmadan yayını akıcı ve 1080p kalitede tutar (1440p desteklenmez).</string>
     <string name="mobile_adblock_vod_desc">~30 sn gecikme, reklamsız. 1440p desteklenir (VOD gerekir).</string>
     <string name="mobile_adblock_vod_summary">Canlı yayını aktif VOD üzerinden (~30 sn gecikmeli) reklamsız oynatır. 1440p desteklenir (kanalda VOD açık olmalıdır).</string>
     <string name="proxy_protocol">Protokol</string>
@@ -1559,6 +1564,8 @@
     <string name="show_stream_language">Yayın dilini göster</string>
     <string name="show_stream_language_summary">Yayın küçük resimlerinde küçük bir dil kodu rozeti gösterir</string>
     <string name="tv_remote_action_scroll_chat">Sohbeti kaydır</string>
+    <string name="tv_remote_action_chat_qr">Telefonda sohbet (QR)</string>
     <string name="tv_chat_scroll_hint_paused">Sohbet duraklatıldı · ▲▼ Kaydır · OK En son · Geri Çıkış</string>
     <string name="tv_chat_scroll_hint_live">Canlı sohbet · ▲▼ Kaydır · Geri Çıkış</string>
+    <string name="use_gql_recent_messages">Giriş yapıldığında son mesajları Twitch\'ten yükle</string>
 </resources>

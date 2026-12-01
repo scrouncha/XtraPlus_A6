@@ -69,7 +69,6 @@ class LoginActivity : AppCompatActivity() {
     private var userId: String? = null
     private var userLogin: String? = null
     private var readHeaders = false
-    private var readHeaders2 = false
     private var checkUrl = false
 
     private val isTv by lazy { resources.getBoolean(R.bool.isTv) }
@@ -228,9 +227,12 @@ class LoginActivity : AppCompatActivity() {
         """.trimIndent()
         /** The tokens were refused by Twitch: all of them are removed before the page opens. */
         const val EXTRA_EXPIRED = "tv_login_expired"
+        /** Mobile: launch the device-code flow directly without clearing existing web tokens. */
+        const val EXTRA_CODE_ONLY = "mobile_code_only"
     }
 
     private lateinit var binding: ActivityLoginBinding
+    private var codeOnlyMode = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -257,9 +259,10 @@ class LoginActivity : AppCompatActivity() {
             val gqlHeaders = TwitchApiHelper.getGQLHeaders(this@LoginActivity, true)
             val oldGQLToken = gqlHeaders[C.HEADER_TOKEN]?.removePrefix("OAuth ")
             val oldGQLWebToken = tokenPrefs().getString(C.GQL_TOKEN_WEB, null)
-            // TV: the page of the account shows what is saved, each way of logging in is added or done again without
-            // losing the other one, everything is removed only with its log out button (or when Twitch refused the tokens)
-            val clearOld = !isTv || intent.getBooleanExtra(EXTRA_EXPIRED, false)
+            codeOnlyMode = !isTv && intent.getBooleanExtra(EXTRA_CODE_ONLY, false)
+            // TV and mobile code-only mode keep existing tokens from the other login method;
+            // everything is removed only on full re-login or when Twitch refused the tokens.
+            val clearOld = (!isTv && !codeOnlyMode) || intent.getBooleanExtra(EXTRA_EXPIRED, false)
             if (clearOld && (!oldGQLToken.isNullOrBlank() || !oldHelixToken.isNullOrBlank() || !oldGQLWebToken.isNullOrBlank())) {
                 logoutAll(networkLibrary)
             }
@@ -299,7 +302,7 @@ class LoginActivity : AppCompatActivity() {
                 appendQueryParameter("redirect_uri", helixRedirect)
                 appendQueryParameter("scope", helixScopes.joinToString(" "))
             }.build().toString()
-            if (!isTv) {
+            if (!isTv && !codeOnlyMode) {
                 webView.visibility = View.VISIBLE
                 textZoom.visibility = View.VISIBLE
                 havingTrouble.visibility = View.VISIBLE
@@ -378,14 +381,14 @@ class LoginActivity : AppCompatActivity() {
                                         gqlWebToken = token
                                         var getTvToken = false
                                         this@LoginActivity.getAlertDialogBuilder()
-                                            .setMessage(getString(R.string.tv_login_message))
+                                            .setMessage(getString(R.string.external_tv_login_message))
                                             .setPositiveButton(android.R.string.ok) { _, _ ->
                                                 getTvToken = true
                                             }
                                             .setNegativeButton(getString(android.R.string.cancel), null)
                                             .setOnDismissListener {
                                                 if (getTvToken) {
-                                                    setupSecondaryWebView(networkLibrary, helixClientId, helixAuthUrl, isLightTheme)
+                                                    setupExternalCodeLogin(networkLibrary, helixClientId, helixAuthUrl)
                                                 } else {
                                                     done()
                                                 }
@@ -473,7 +476,6 @@ class LoginActivity : AppCompatActivity() {
                 // no frame of the system around the whole page when it takes the focus
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                     webView.defaultFocusHighlightEnabled = false
-                    secondaryWebView.defaultFocusHighlightEnabled = false
                 }
             }
             startPageLogin = {
@@ -486,7 +488,11 @@ class LoginActivity : AppCompatActivity() {
                 }
             }
             if (!isTv) {
-                startPageLogin?.invoke()
+                if (codeOnlyMode) {
+                    setupExternalCodeLogin(networkLibrary, helixClientId, helixAuthUrl)
+                } else {
+                    startPageLogin?.invoke()
+                }
             }
         }
     }
@@ -568,13 +574,11 @@ class LoginActivity : AppCompatActivity() {
         codeJob?.cancel()
         codeJob = null
         readHeaders = false
-        readHeaders2 = false
         checkUrl = false
         with(binding) {
             webView.stopLoading()
             webView.loadUrl("about:blank")
             webView.visibility = View.GONE
-            secondaryWebView.visibility = View.GONE
             textZoom.visibility = View.GONE
             havingTrouble.visibility = View.GONE
             progressBar.visibility = View.GONE
@@ -743,101 +747,6 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun setupSecondaryWebView(networkLibrary: String?, helixClientId: String?, helixAuthUrl: String, isLightTheme: Boolean) {
-        with(binding) {
-            webView.visibility = View.INVISIBLE
-            secondaryWebView.visibility = View.VISIBLE
-            textZoom.setOnClickListener {
-                val slider = Slider(this@LoginActivity).apply {
-                    value = (secondaryWebView.settings.textZoom.toFloat() / 100)
-                }
-                this@LoginActivity.getAlertDialogBuilder()
-                    .setTitle(getString(R.string.text_size))
-                    .setView(LinearLayout(this@LoginActivity).apply {
-                        addView(slider)
-                        val padding = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 10f, resources.displayMetrics).toInt()
-                        setPadding(padding, 0, padding, 0)
-                    })
-                    .setPositiveButton(getString(android.R.string.ok)) { _, _ ->
-                        secondaryWebView.settings.textZoom = (slider.value * 100).roundToInt()
-                    }
-                    .setNegativeButton(getString(android.R.string.cancel), null)
-                    .show()
-            }
-            havingTrouble.text = getString(R.string.next)
-            havingTrouble.setOnClickListener {
-                secondaryWebView.visibility = View.GONE
-                webView.visibility = View.VISIBLE
-                havingTrouble.text = getString(R.string.trouble_logging_in)
-                setupButtons(networkLibrary, helixClientId, helixAuthUrl)
-                if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                    CookieManager.getInstance().setCookie("https://www.twitch.tv", "auth-token=$gqlWebToken")
-                }
-                webView.loadUrl("https://www.twitch.tv/activate")
-            }
-            readHeaders2 = true
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                WebViewCompat.setProfile(secondaryWebView, "profile2")
-            } else {
-                CookieManager.getInstance().removeAllCookies(null)
-            }
-            @Suppress("DEPRECATION")
-            if (!isLightTheme) {
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                    WebSettingsCompat.setForceDark(secondaryWebView.settings, WebSettingsCompat.FORCE_DARK_ON)
-                }
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK_STRATEGY)) {
-                    WebSettingsCompat.setForceDarkStrategy(secondaryWebView.settings, WebSettingsCompat.DARK_STRATEGY_WEB_THEME_DARKENING_ONLY)
-                }
-            }
-            secondaryWebView.settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                builtInZoomControls = true
-                displayZoomControls = false
-            }
-            secondaryWebView.webChromeClient = WebChromeClient()
-            secondaryWebView.webViewClient = object : WebViewClientCompat() {
-                override fun shouldInterceptRequest(view: WebView, webViewRequest: WebResourceRequest): WebResourceResponse? {
-                    if (readHeaders2) {
-                        val token = webViewRequest.requestHeaders.entries.find {
-                            it.key.equals(C.HEADER_TOKEN, true) && !it.value.equals("undefined", true)
-                        }?.value?.removePrefix("OAuth ")
-                        if (!token.isNullOrBlank() && token != gqlWebToken) {
-                            val clientId = webViewRequest.requestHeaders.entries.find { it.key.equals(C.HEADER_CLIENT_ID, true) }?.value
-                            if (!clientId.isNullOrBlank() && clientId != gqlWebClientId) {
-                                readHeaders2 = false
-                                lifecycleScope.launch {
-                                    val valid = validateGQLToken(networkLibrary, clientId, token)
-                                    if (valid) {
-                                        gqlClientId = clientId
-                                        gqlToken = token
-                                        done()
-                                    } else {
-                                        if (!helixToken.isNullOrBlank()) {
-                                            done()
-                                        } else {
-                                            error()
-                                            secondaryWebView.visibility = View.GONE
-                                            webView.visibility = View.VISIBLE
-                                            havingTrouble.text = getString(R.string.trouble_logging_in)
-                                            setupButtons(networkLibrary, helixClientId, helixAuthUrl)
-                                            readHeaders = true
-                                            webView.loadUrl("https://www.twitch.tv/login")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    return super.shouldInterceptRequest(view, webViewRequest)
-                }
-            }
-            secondaryWebView.loadUrl("https://android.tv.twitch.tv/login")
-        }
-    }
-
     private fun loginIfValidUrl(url: String, networkLibrary: String?, helixClientId: String?, helixAuthUrl: String, apiSetting: Int) {
         with(binding) {
             val matcher = tokenPattern.matcher(url)
@@ -880,6 +789,7 @@ class LoginActivity : AppCompatActivity() {
     private fun setupExternalCodeLogin(networkLibrary: String?, helixClientId: String?, helixAuthUrl: String) {
         with(binding) {
             webView.visibility = View.INVISIBLE
+            textZoom.visibility = View.GONE
             havingTrouble.visibility = View.INVISIBLE
             val gqlClientId = prefs().getString(C.GQL_CLIENT_ID2, "kd1unb4b3q4t58fwlpcbzcbnm76a8fp")
             var deviceCode: String? = null
@@ -894,32 +804,34 @@ class LoginActivity : AppCompatActivity() {
                     userCode = response.userCode
                     codeText.text = userCode
                 } catch (e: Exception) {
-
+                    com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(this@LoginActivity, R.string.connection_error, Toast.LENGTH_LONG).show()
+                }
+            }
+            val copyUserCode = {
+                if (userCode != null) {
+                    val clipboardManager = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboardManager.setPrimaryClip(ClipData.newPlainText("code", userCode))
+                    com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(this@LoginActivity, R.string.mobile_copied_clipboard, Toast.LENGTH_SHORT).show()
                 }
             }
             codeText.visibility = View.VISIBLE
             copyCode.visibility = View.VISIBLE
-            copyCode.setOnClickListener {
-                if (userCode != null) {
-                    val clipboardManager = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboardManager.setPrimaryClip(ClipData.newPlainText("code", userCode))
-                }
-            }
+            copyCode.setOnClickListener { copyUserCode() }
             openUrl.visibility = View.VISIBLE
             openUrl.setOnClickListener {
+                copyUserCode()
                 try {
                     val intent = Intent(Intent.ACTION_VIEW, "https://www.twitch.tv/activate".toUri()).apply {
                         addCategory(Intent.CATEGORY_BROWSABLE)
                     }
                     startActivity(intent)
-                    webView.reload()
                 } catch (e: ActivityNotFoundException) {
                     com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(this@LoginActivity, R.string.no_browser_found, Toast.LENGTH_LONG).show()
                 }
             }
             next.visibility = View.VISIBLE
             var checking = false
-            // manual: the "next" button, a message is shown; the automatic checks of the TV stay silent while the code waits
+            // manual: the "next" button, a message is shown; the automatic checks stay silent while the code waits
             val check = { manual: Boolean ->
                 if (deviceCode != null && !checking) {
                     checking = true
@@ -932,15 +844,23 @@ class LoginActivity : AppCompatActivity() {
                                 if (valid) {
                                     this@LoginActivity.gqlClientId = gqlClientId
                                     gqlToken = token
+                                    codeJob?.cancel()
                                     done()
                                 } else {
-                                    if (!helixToken.isNullOrBlank()) {
+                                    if (!helixToken.isNullOrBlank() || !gqlWebToken.isNullOrBlank()) {
+                                        codeJob?.cancel()
                                         done()
                                     } else if (isTv) {
                                         com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(this@LoginActivity, R.string.connection_error, Toast.LENGTH_LONG).show()
                                         showTvScreen()
+                                    } else if (codeOnlyMode) {
+                                        codeJob?.cancel()
+                                        com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(this@LoginActivity, R.string.connection_error, Toast.LENGTH_LONG).show()
+                                        setResult(RESULT_CANCELED)
+                                        finish()
                                     } else {
                                         deviceCode = null
+                                        codeJob?.cancel()
                                         error()
                                         codeText.visibility = View.GONE
                                         codeText.text = getString(R.string.loading)
@@ -975,12 +895,24 @@ class LoginActivity : AppCompatActivity() {
                 havingTrouble.isFocusable = false
                 havingTrouble.text = getString(R.string.tv_login_code_help)
                 next.requestFocus()
-                codeJob?.cancel()
-                codeJob = lifecycleScope.launch {
-                    while (true) {
-                        kotlinx.coroutines.delay(5000L)
-                        check(false)
-                    }
+            } else {
+                val d = resources.displayMetrics.density
+                codeText.textSize = 34f
+                codeText.setTypeface(null, android.graphics.Typeface.BOLD)
+                codeText.letterSpacing = 0.14f
+                havingTrouble.visibility = View.VISIBLE
+                havingTrouble.isClickable = false
+                havingTrouble.isFocusable = false
+                havingTrouble.background = null
+                havingTrouble.textSize = 14f
+                havingTrouble.setPadding((24 * d).toInt(), (12 * d).toInt(), (24 * d).toInt(), (20 * d).toInt())
+                havingTrouble.text = getString(R.string.external_tv_login_message)
+            }
+            codeJob?.cancel()
+            codeJob = lifecycleScope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(5000L)
+                    check(false)
                 }
             }
         }
@@ -1031,12 +963,17 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun done() {
+        codeJob?.cancel()
+        codeJob = null
         if (isTv) {
             doneTv()
             return
         }
-        if (!gqlToken.isNullOrBlank() || !helixToken.isNullOrBlank()) {
+        if (!gqlToken.isNullOrBlank() || !helixToken.isNullOrBlank() || !gqlWebToken.isNullOrBlank()) {
             TwitchApiHelper.checkedValidation = true
+            val tokens = tokenPrefs()
+            val savedUserId = tokens.getString(C.USER_ID, null)?.takeIf { it.isNotBlank() }
+            val otherAccount = codeOnlyMode && savedUserId != null && !userId.isNullOrBlank() && savedUserId != userId
             prefs().edit {
                 if (!gqlClientId.isNullOrBlank()) {
                     putString(C.GQL_CLIENT_ID2, gqlClientId)
@@ -1045,7 +982,7 @@ class LoginActivity : AppCompatActivity() {
                     putString(C.GQL_CLIENT_ID_WEB, gqlWebClientId)
                 }
             }
-            tokenPrefs().edit {
+            tokens.edit {
                 if (!helixToken.isNullOrBlank()) {
                     putString(C.TOKEN, helixToken)
                 }
@@ -1055,8 +992,24 @@ class LoginActivity : AppCompatActivity() {
                 if (!gqlWebToken.isNullOrBlank()) {
                     putString(C.GQL_TOKEN_WEB, gqlWebToken)
                 }
-                putString(C.USER_ID, userId)
-                putString(C.USERNAME, userLogin)
+                if (otherAccount) {
+                    putString(C.TOKEN, null)
+                    putString(C.GQL_TOKEN_WEB, null)
+                }
+                if (!userId.isNullOrBlank()) {
+                    putString(C.USER_ID, userId)
+                }
+                if (!userLogin.isNullOrBlank()) {
+                    putString(C.USERNAME, userLogin)
+                }
+            }
+            com.github.andreyasadchy.xtra.ui.tv.TvAccounts.syncCurrentFromPrefs(this)
+            if (codeOnlyMode && !gqlToken.isNullOrBlank()) {
+                com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(
+                    this,
+                    if (otherAccount) R.string.tv_login_other_account else R.string.tv_login_code_ok,
+                    if (otherAccount) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                ).show()
             }
         }
         setResult(RESULT_OK)
@@ -1165,6 +1118,8 @@ class LoginActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        codeJob?.cancel()
+        codeJob = null
         binding.webView.loadUrl("about:blank")
         super.onDestroy()
     }

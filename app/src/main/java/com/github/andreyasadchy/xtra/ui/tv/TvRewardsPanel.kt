@@ -85,7 +85,7 @@ object TvRewardsPanel {
 
             LaunchedEffect(refreshTick) {
                 loading = true
-                val headers = TwitchApiHelper.getGQLHeaders(context, true)
+                val headers = TwitchApiHelper.getGQLAccountHeaders(context)
                 val storeDeferred = async {
                     if (!channelLogin.isNullOrBlank()) {
                         repo.loadChannelPointsStore(networkLibrary, headers, channelLogin)
@@ -271,7 +271,7 @@ object TvRewardsPanel {
                             if (busy) return@ButtonRow
                             busy = true
                             scope.launch {
-                                val headers = TwitchApiHelper.getGQLHeaders(context, true)
+                                val headers = TwitchApiHelper.getGQLAccountHeaders(context)
                                 runCatching {
                                     repo.loadClaimPoints(networkLibrary, headers, resolvedChannelId, claimId)
                                 }
@@ -334,7 +334,7 @@ object TvRewardsPanel {
                                                     dismissInput()
                                                     busy = true
                                                     scope.launch {
-                                                        val headers = TwitchApiHelper.getGQLHeaders(context, true)
+                                                        val headers = TwitchApiHelper.getGQLAccountHeaders(context)
                                                         val res = repo.redeemCustomReward(
                                                             networkLibrary = networkLibrary,
                                                             headers = headers,
@@ -375,7 +375,7 @@ object TvRewardsPanel {
                                                     dismissConfirm()
                                                     busy = true
                                                     scope.launch {
-                                                        val headers = TwitchApiHelper.getGQLHeaders(context, true)
+                                                        val headers = TwitchApiHelper.getGQLAccountHeaders(context)
                                                         val res = repo.redeemCustomReward(
                                                             networkLibrary = networkLibrary,
                                                             headers = headers,
@@ -489,7 +489,7 @@ object TvRewardsPanel {
                     if (!busy && !instanceId.isNullOrBlank()) {
                         busy = true
                         scope.launch {
-                            val headers = TwitchApiHelper.getGQLHeaders(context, true)
+                            val headers = TwitchApiHelper.getGQLAccountHeaders(context)
                             val res = repo.claimDropRewards(networkLibrary, headers, instanceId)
                             if (res == GraphQLRepository.DropClaimResult.CLAIMED ||
                                 res == GraphQLRepository.DropClaimResult.ALREADY_CLAIMED

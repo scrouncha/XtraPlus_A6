@@ -20,6 +20,7 @@ class FollowedChannelsSortDialog : BottomSheetDialogFragment() {
     companion object {
         const val ORDER_ASC = "asc"
         const val ORDER_DESC = "desc"
+        const val SORT_LIVE_FIRST = "live_first"
         const val SORT_FOLLOWED_AT = "created_at"
         const val SORT_ALPHABETICALLY = "login"
         const val SORT_LAST_BROADCAST = "last_broadcast"
@@ -51,7 +52,7 @@ class FollowedChannelsSortDialog : BottomSheetDialogFragment() {
         return binding.root
     }
 
-    private var appliedSortId: Int = R.id.last_broadcast
+    private var appliedSortId: Int = R.id.live_first
     private var appliedOrderId: Int = R.id.newest_first
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -63,10 +64,11 @@ class FollowedChannelsSortDialog : BottomSheetDialogFragment() {
         with(binding) {
             val args = requireArguments()
             val originalSortId = when (args.getString(SORT)) {
+                SORT_LIVE_FIRST -> R.id.live_first
                 SORT_FOLLOWED_AT -> R.id.time_followed
                 SORT_ALPHABETICALLY -> R.id.alphabetically
                 SORT_LAST_BROADCAST -> R.id.last_broadcast
-                else -> R.id.last_broadcast
+                else -> R.id.live_first
             }
             val originalOrderId = when (args.getString(ORDER)) {
                 ORDER_DESC -> R.id.newest_first
@@ -80,7 +82,7 @@ class FollowedChannelsSortDialog : BottomSheetDialogFragment() {
             if (isTv) {
                 saveDefault.visibility = View.GONE
                 apply.visibility = View.GONE
-                listOf(timeFollowed, alphabetically, lastBroadcast).forEach { radio ->
+                listOf(liveFirst, timeFollowed, alphabetically, lastBroadcast).forEach { radio ->
                     radio.setOnClickListener {
                         sort.check(radio.id)
                         applyFilters(appliedSortId, appliedOrderId, true)
@@ -115,10 +117,11 @@ class FollowedChannelsSortDialog : BottomSheetDialogFragment() {
             appliedOrderId = checkedOrderId
             listener.onChange(
                 when (checkedSortId) {
+                    R.id.live_first -> SORT_LIVE_FIRST
                     R.id.time_followed -> SORT_FOLLOWED_AT
                     R.id.alphabetically -> SORT_ALPHABETICALLY
                     R.id.last_broadcast -> SORT_LAST_BROADCAST
-                    else -> SORT_LAST_BROADCAST
+                    else -> SORT_LIVE_FIRST
                 },
                 sortBtn.text,
                 when (checkedOrderId) {

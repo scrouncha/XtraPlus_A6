@@ -714,7 +714,7 @@ class PlayerRepository(
             playerType = "site",
         )
         val sig = tokenResp.data?.streamPlaybackAccessToken?.signature?.takeIf { it.isNotBlank() } ?: return null
-        val token = tokenResp.data?.streamPlaybackAccessToken?.value?.takeIf { it.isNotBlank() } ?: return null
+        val token = tokenResp.data.streamPlaybackAccessToken?.value?.takeIf { it.isNotBlank() } ?: return null
         val usherUrl = "https://usher.ttvnw.net/api/channel/hls/${channelLogin}.m3u8".toUri().buildUpon()
             .appendQueryParameter("allow_source", "true")
             .appendQueryParameter("allow_audio_only", "true")

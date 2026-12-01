@@ -1801,7 +1801,76 @@ class TvShadowAdblockTest {
         assertEquals("seg_2298813 must still NOT be replayed (seenUriSet preserved)", 1, Regex("seg_2298813\\.ts").findAll(rExit2.outputPlaylist).count())
         assertEquals(1, Regex("seg_2298823\\.ts").findAll(rExit2.outputPlaylist).count())
     }
+
+    @Test
+    fun parseAdPodMetadataExtractsPositionLengthRollAndCountdown() {
+        val playlist = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:2
+            #EXT-X-MEDIA-SEQUENCE:500
+            #EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad",START-DATE="2026-11-28T15:00:00.000Z",DURATION=15.000,X-TV-TWITCH-AD-POD-POSITION="0",X-TV-TWITCH-AD-POD-LENGTH="3",X-TV-TWITCH-AD-ROLL-TYPE="MIDROLL"
+            #EXT-X-DATERANGE:ID="stitched-ad-2",CLASS="twitch-stitched-ad",START-DATE="2026-11-28T15:00:15.000Z",DURATION=30.000,X-TV-TWITCH-AD-POD-POSITION="1",X-TV-TWITCH-AD-POD-LENGTH="3",X-TV-TWITCH-AD-ROLL-TYPE="MIDROLL"
+            #EXT-X-PROGRAM-DATE-TIME:2026-11-28T15:00:25.000Z
+            #EXTINF:2.000,Amazon
+            https://video-edge.cdg02.abs.hls.ttvnw.net/v1/segment/ad_2.ts
+        """.trimIndent()
+
+        val cache = mutableMapOf<String, Pair<Long, Long>>()
+        // Live edge at 15:00:27.000Z -> 12s elapsed out of 30s ad #2 -> 18s remaining
+        val liveEdgeMs = TvShadowAdblock.parseIsoMs("2026-11-28T15:00:27.000Z")!!
+        val nowWall = 1_700_000_000_000L
+        val parsed = TvShadowAdblock.parseAdPodMetadata(playlist, liveEdgeMs, nowWall, cache)!!
+
+        assertEquals("stitched-ad-2", parsed.id)
+        assertEquals("midroll", parsed.rollType)
+        assertEquals(2, parsed.position)
+        assertEquals(3, parsed.length)
+        assertEquals(nowWall + 18_000L, parsed.endWallMs)
+        assertEquals(nowWall - 12_000L, parsed.startWallMs)
+
+        // Subsequent poll for the same ad ID must keep stable cached wall-clock start/end
+        val parsed2 = TvShadowAdblock.parseAdPodMetadata(playlist, liveEdgeMs + 2_000L, nowWall + 2_100L, cache)!!
+        assertEquals(parsed.startWallMs, parsed2.startWallMs)
+        assertEquals(parsed.endWallMs, parsed2.endWallMs)
+    }
+
+    @Test
+    fun parseAdPodMetadataIgnoresQuartzTrackingTagAndSupportsPlannedDuration() {
+        val playlist = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:2
+            #EXT-X-MEDIA-SEQUENCE:500
+            #EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad",START-DATE="2026-11-28T15:00:00.000Z",PLANNED-DURATION=15.000,X-TV-TWITCH-AD-POD-POSITION="0",X-TV-TWITCH-AD-POD-LENGTH="2",X-TV-TWITCH-AD-ROLL-TYPE="PREROLL"
+            #EXT-X-DATERANGE:ID="twitch-ad-quartz-1",CLASS="twitch-ad-quartz",START-DATE="2026-11-28T15:00:05.000Z",X-TV-TWITCH-AD-ROLL-TYPE="PREROLL"
+            #EXT-X-PROGRAM-DATE-TIME:2026-11-28T15:00:04.000Z
+            #EXTINF:2.000,Amazon
+            https://video-edge.cdg02.abs.hls.ttvnw.net/v1/segment/ad_1.ts
+        """.trimIndent()
+
+        val liveEdgeMs = TvShadowAdblock.parseIsoMs("2026-11-28T15:00:06.000Z")!!
+        val nowWall = 1_700_000_000_000L
+        val parsed = TvShadowAdblock.parseAdPodMetadata(playlist, liveEdgeMs, nowWall)!!
+
+        assertEquals("stitched-ad-1", parsed.id)
+        assertEquals("preroll", parsed.rollType)
+        assertEquals(1, parsed.position)
+        assertEquals(2, parsed.length)
+        assertEquals(nowWall + 9_000L, parsed.endWallMs)
+        assertEquals(nowWall - 6_000L, parsed.startWallMs)
+    }
+
+    @Test
+    fun formatShadowSourceLabelFormatsPlayerAndHeight() {
+        assertEquals("frontpage · 1080p", TvShadowAdblock.formatShadowSourceLabel("web/frontpage", 1080))
+        assertEquals("popout · 720p", TvShadowAdblock.formatShadowSourceLabel("web/popout", 720))
+        assertEquals("frontpage", TvShadowAdblock.formatShadowSourceLabel("web/frontpage", null))
+        assertEquals("1080p", TvShadowAdblock.formatShadowSourceLabel(null, 1080))
+        assertEquals(null, TvShadowAdblock.formatShadowSourceLabel(null, 0))
+    }
 }
+
 
 
 

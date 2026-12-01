@@ -185,9 +185,10 @@
 
     <SwitchPreferenceCompat
         android:defaultValue="false"
+        android:icon="@drawable/ic_sync_live_edge"
         android:key="player_seeklive"
+        android:summary="@string/seek_to_live_summary"
         android:title="@string/seek_to_live"
-        android:icon="@drawable/exo_icon_fastforward"
         app:singleLineTitle="false" />
 
     <SwitchPreferenceCompat

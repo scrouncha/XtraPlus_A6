@@ -145,6 +145,7 @@ class ExoPlayerService : BasePlaybackService() {
     private var adDelayJob: Job? = null
     private var playingAds = false
     private var proxyMediaPlaylist = false
+    private var mainPlayerProxiesMediaPlaylist = false
     /** Proxy of the stream being loaded, counted in the statistics of the home when the stream plays. */
     private var pendingProxyStat: String? = null
     private var stopProxy = false
@@ -747,7 +748,8 @@ class ExoPlayerService : BasePlaybackService() {
                             checkStreamPictureShown()
                         }
                     } else if (type == STREAM) {
-                        val useProxy = useStreamProxy && !stopProxy && streamProxyList?.getOrNull(currentStreamProxy)?.proxyMediaPlaylist == true
+                        val nextStreamProxyIndex = if (mainPlayerProxiesMediaPlaylist) currentStreamProxy + 1 else currentStreamProxy
+                        val useProxy = useStreamProxy && !stopProxy && streamProxyList?.getOrNull(nextStreamProxyIndex)?.proxyMediaPlaylist == true
                         val useVideoSwap = useVideoSwap && !stopVideoSwap
                         val hideAds = prefs().getBoolean(C.PLAYER_HIDE_ADS, false) || TvExperimentalAdblock.isSwapAdblockEnabled(this@ExoPlayerService)
                         if (!(useProxy || useVideoSwap || hideAds) && (player?.currentManifest as? HlsManifest)?.mediaPlaylist != null) {
@@ -790,6 +792,9 @@ class ExoPlayerService : BasePlaybackService() {
                                     when {
                                         useProxy -> {
                                             if (!proxyMediaPlaylist) {
+                                                if (mainPlayerProxiesMediaPlaylist) {
+                                                    currentStreamProxy = nextStreamProxyIndex
+                                                }
                                                 liveTimeShiftedBehindMs = 0L
                                                 proxyMediaPlaylist = true
                                                 serviceListener?.toast(R.string.starting_proxy, Toast.LENGTH_SHORT)
@@ -1149,23 +1154,27 @@ class ExoPlayerService : BasePlaybackService() {
                 }
 
                 override fun onSkipToNext() {
-                    if (!(isTvDevice && type == STREAM)) {
+                    if (canMediaSessionFastForward(KeyEvent.KEYCODE_MEDIA_NEXT)) {
                         seekForward()
                     }
                 }
 
                 override fun onSkipToPrevious() {
-                    seekBack()
+                    if (canMediaSessionRewind(KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
+                        seekBack()
+                    }
                 }
 
                 override fun onFastForward() {
-                    if (!(isTvDevice && type == STREAM)) {
+                    if (canMediaSessionFastForward(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)) {
                         seekForward()
                     }
                 }
 
                 override fun onRewind() {
-                    seekBack()
+                    if (canMediaSessionRewind(KeyEvent.KEYCODE_MEDIA_REWIND)) {
+                        seekBack()
+                    }
                 }
 
                 override fun onStop() {
@@ -1202,11 +1211,15 @@ class ExoPlayerService : BasePlaybackService() {
                             if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
                                 when (keyEvent.keyCode) {
                                     KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                                        seekBack()
-                                        true
+                                        if (canMediaSessionRewind(KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
+                                            seekBack()
+                                            true
+                                        } else {
+                                            false
+                                        }
                                     }
                                     KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                                        if (!(isTvDevice && type == STREAM)) {
+                                        if (canMediaSessionFastForward(KeyEvent.KEYCODE_MEDIA_NEXT)) {
                                             seekForward()
                                             true
                                         } else {
@@ -1834,12 +1847,16 @@ class ExoPlayerService : BasePlaybackService() {
                     val proxyPort = streamProxy?.port
                     val proxyUser = streamProxy?.username
                     val proxyPassword = streamProxy?.password
-                    val proxyMultivariantPlaylist = streamProxy?.proxyMultivariantPlaylist == true && !proxyHost.isNullOrBlank() && proxyPort != null
+                    val proxyMultivariantPlaylist = streamProxy?.proxyMultivariantPlaylist == true && !proxyHost.isNullOrBlank()
+                    val proxyMainMediaPlaylist = streamProxy?.proxyMediaPlaylist == true && !proxyHost.isNullOrBlank()
+                    mainPlayerProxiesMediaPlaylist = proxyMainMediaPlaylist
                     com.github.andreyasadchy.xtra.ui.tv.TvVodAudioRecovery.clearActiveState()
                     val useShadowAdblock = TvExperimentalAdblock.isSwapPlusEnabled(this@ExoPlayerService) &&
                         !useCustomProxy &&
                         !useStreamProxy &&
-                        !proxyMultivariantPlaylist
+                        !proxyMultivariantPlaylist &&
+                        !proxyMainMediaPlaylist
+                    swapPlusActiveForStream = useShadowAdblock
                     if (useShadowAdblock) {
                         com.github.andreyasadchy.xtra.ui.tv.TvShadowAdblock.onChannelNavigated(
                             this@ExoPlayerService,
@@ -1854,7 +1871,7 @@ class ExoPlayerService : BasePlaybackService() {
                                 this@ExoPlayerService,
                                 when {
                                     networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
-                                        val proxyClient = if (proxyMultivariantPlaylist && !proxyHost.isNullOrBlank() && proxyPort != null) {
+                                        val proxyClient = if ((proxyMultivariantPlaylist || proxyMainMediaPlaylist) && !proxyHost.isNullOrBlank() && proxyPort != null) {
                                             xtraModule.getOrCreateProxyHttpEngine(application, proxyHost, proxyPort, proxyUser, proxyPassword)
                                         } else null
                                         val multivariantPlaylistProxyOkHttpClient = if (proxyMultivariantPlaylist && proxyClient == null) {
@@ -1873,20 +1890,36 @@ class ExoPlayerService : BasePlaybackService() {
                                                 )
                                             }.build()
                                         } else null
+                                        val mediaPlaylistProxyOkHttpClient = if (proxyMainMediaPlaylist && proxyClient == null) {
+                                            xtraModule.okHttpClient.value.newBuilder().apply {
+                                                val proxyTimeout = proxyTimeout.toLong()
+                                                connectTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
+                                                writeTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
+                                                readTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
+                                                com.github.andreyasadchy.xtra.util.StreamProxyHelper.applyToOkHttpBuilder(
+                                                    this,
+                                                    proxyHost,
+                                                    proxyPort,
+                                                    proxyUser,
+                                                    proxyPassword,
+                                                    hostFilterRegex = Regex(MEDIA_PLAYLIST_REGEX),
+                                                )
+                                            }.build()
+                                        } else null
                                         HttpEngineDataSource.Factory(
                                             xtraModule.httpEngine.value,
                                             xtraModule.cronetExecutor.value,
                                             customProxyUrl,
                                             proxyTimeout,
                                             proxyMultivariantPlaylist,
-                                            false,
+                                            proxyMainMediaPlaylist,
                                             proxyClient,
                                             multivariantPlaylistProxyOkHttpClient,
-                                            null
-                                        ) { false }
+                                            mediaPlaylistProxyOkHttpClient
+                                        ) { proxyMainMediaPlaylist }
                                     }
                                     networkLibrary == C.CRONET && xtraModule.cronetEngine.value != null -> {
-                                        val proxyClient = if (proxyMultivariantPlaylist && !proxyHost.isNullOrBlank() && proxyPort != null) {
+                                        val proxyClient = if ((proxyMultivariantPlaylist || proxyMainMediaPlaylist) && !proxyHost.isNullOrBlank() && proxyPort != null) {
                                             xtraModule.getOrCreateProxyCronetEngine(application, proxyHost, proxyPort, proxyUser, proxyPassword)
                                         } else null
                                         val multivariantPlaylistProxyOkHttpClient = if (proxyMultivariantPlaylist && proxyClient == null) {
@@ -1905,17 +1938,33 @@ class ExoPlayerService : BasePlaybackService() {
                                                 )
                                             }.build()
                                         } else null
+                                        val mediaPlaylistProxyOkHttpClient = if (proxyMainMediaPlaylist && proxyClient == null) {
+                                            xtraModule.okHttpClient.value.newBuilder().apply {
+                                                val proxyTimeout = proxyTimeout.toLong()
+                                                connectTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
+                                                writeTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
+                                                readTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
+                                                com.github.andreyasadchy.xtra.util.StreamProxyHelper.applyToOkHttpBuilder(
+                                                    this,
+                                                    proxyHost,
+                                                    proxyPort,
+                                                    proxyUser,
+                                                    proxyPassword,
+                                                    hostFilterRegex = Regex(MEDIA_PLAYLIST_REGEX),
+                                                )
+                                            }.build()
+                                        } else null
                                         CronetDataSource.Factory(
                                             xtraModule.cronetEngine.value,
                                             xtraModule.cronetExecutor.value,
                                             customProxyUrl,
                                             proxyTimeout,
                                             proxyMultivariantPlaylist,
-                                            false,
+                                            proxyMainMediaPlaylist,
                                             proxyClient,
                                             multivariantPlaylistProxyOkHttpClient,
-                                            null
-                                        ) { false }
+                                            mediaPlaylistProxyOkHttpClient
+                                        ) { proxyMainMediaPlaylist }
                                     }
                                     else -> {
                                         val customProxyClient = if (customProxyUrl != null) {
@@ -1942,13 +1991,29 @@ class ExoPlayerService : BasePlaybackService() {
                                                 )
                                             }.build()
                                         } else null
+                                        val mediaPlaylistProxyClient = if (proxyMainMediaPlaylist) {
+                                            xtraModule.okHttpClient.value.newBuilder().apply {
+                                                val proxyTimeout = proxyTimeout.toLong()
+                                                connectTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
+                                                writeTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
+                                                readTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
+                                                com.github.andreyasadchy.xtra.util.StreamProxyHelper.applyToOkHttpBuilder(
+                                                    this,
+                                                    proxyHost,
+                                                    proxyPort,
+                                                    proxyUser,
+                                                    proxyPassword,
+                                                    hostFilterRegex = Regex(MEDIA_PLAYLIST_REGEX),
+                                                )
+                                            }.build()
+                                        } else null
                                         OkHttpDataSource.Factory(
                                             xtraModule.okHttpClient.value,
                                             customProxyClient,
                                             customProxyUrl,
                                             multivariantPlaylistProxyClient,
-                                            null
-                                        ) { false }
+                                            mediaPlaylistProxyClient
+                                        ) { proxyMainMediaPlaylist }
                                     }
                                 }
                             )
@@ -1993,7 +2058,7 @@ class ExoPlayerService : BasePlaybackService() {
                                     }
                                 } else {
                                     DefaultLoadErrorHandlingPolicy(
-                                        if (useCustomProxy || proxyMultivariantPlaylist) {
+                                        if (useCustomProxy || proxyMultivariantPlaylist || proxyMainMediaPlaylist) {
                                             1
                                         } else {
                                             6
@@ -2133,7 +2198,7 @@ class ExoPlayerService : BasePlaybackService() {
         videoId?.let { videoId ->
             val playbackPosition = (if (prefs().getBoolean(C.PLAYER_USE_VIDEO_POSITIONS, true)) {
                 val localPos = videoId.toLongOrNull()?.let { xtraModule.playerRepository.getVideoPosition(it)?.position }
-                if (isTvDevice && savedPosition == null) {
+                if (savedPosition == null) {
                     com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.resolvePositionOnOpen(
                         context = this@ExoPlayerService,
                         xtraModule = xtraModule,
@@ -2658,12 +2723,16 @@ class ExoPlayerService : BasePlaybackService() {
         playlist.tags.forEach { tag ->
             if (tag.startsWith("#EXT-X-DATERANGE") && tag.contains("stitched", true)) {
                 val start = Regex("START-DATE=\"([^\"]+)\"").find(tag)?.groupValues?.get(1)?.let { kotlin.time.Instant.parseOrNull(it)?.toEpochMilliseconds() }
-                if (currentId == null || (start != null && (currentStart == null || start > currentStart!!))) {
+                if (currentId == null || (start != null && (currentStart == null || start > currentStart))) {
                     currentId = Regex("(?<![A-Z-])ID=\"([^\"]+)\"").find(tag)?.groupValues?.get(1) ?: tag
                     currentStart = start
                     currentDuration = Regex("(?<![A-Z-])DURATION=([\\d.]+)").find(tag)?.groupValues?.get(1)?.toDoubleOrNull()
+                        ?: Regex("PLANNED-DURATION=([\\d.]+)").find(tag)?.groupValues?.get(1)?.toDoubleOrNull()
+                        ?: currentDuration
                     currentPosition = Regex("X-TV-TWITCH-AD-POD-POSITION=\"?(\\d+)").find(tag)?.groupValues?.get(1)?.toIntOrNull()
+                        ?: currentPosition
                     currentLength = Regex("X-TV-TWITCH-AD-POD-LENGTH=\"?(\\d+)").find(tag)?.groupValues?.get(1)?.toIntOrNull()
+                        ?: currentLength
                 }
             }
         }
@@ -2703,8 +2772,15 @@ class ExoPlayerService : BasePlaybackService() {
         resetAdPod()
     }
 
-    /** What the badge of the ad blocker shows: two lines and the bar (0 to 1, null: no bar). */
-    class AdblockInfo(val title: String, val source: String?, val progress: Float?)
+    /** What the badge of the ad blocker shows: label, source, progress (0..1), countdown, and ad pod segment indices. */
+    class AdblockInfo(
+        val title: String,
+        val source: String?,
+        val progress: Float?,
+        val remainingSeconds: Long? = null,
+        val adPosition: Int = 0,
+        val adCount: Int = 0,
+    )
 
     /** Kind of the ad being blocked, "preroll" or "midroll", for the badge of the ad blocker. */
     private var adRollType: String? = null
@@ -2913,6 +2989,8 @@ class ExoPlayerService : BasePlaybackService() {
             var playlistStatusCode = 0
             val url = if (streamProxy != null) {
                 quality?.url
+                    ?: (this@ExoPlayerService.player?.currentManifest as? HlsManifest)?.mediaPlaylist?.baseUri
+                    ?: qualities?.firstOrNull { !it.url.isNullOrBlank() && it.name != VideoQuality.AUDIO_ONLY_QUALITY }?.url
             } else {
                 if (videoSwap != null) {
                     // a custom proxy while the ad plays: its playlist, else an anonymous VAFT backup token (without the account OAuth token,
@@ -3045,7 +3123,7 @@ class ExoPlayerService : BasePlaybackService() {
                 val proxyPort = streamProxy?.port
                 val proxyUser = streamProxy?.username
                 val proxyPassword = streamProxy?.password
-                val proxyMediaPlaylist = streamProxy?.proxyMediaPlaylist == true && !proxyHost.isNullOrBlank() && proxyPort != null
+                val proxyMediaPlaylist = streamProxy?.proxyMediaPlaylist == true && !proxyHost.isNullOrBlank()
                 player.setMediaSource(
                     HlsMediaSource.Factory(
                         DefaultDataSource.Factory(
@@ -3392,6 +3470,17 @@ class ExoPlayerService : BasePlaybackService() {
     val isHidingAds: Boolean
         get() = hidden && !isSwapping
 
+    /** True while a live ad break or an adblock swap/return transition is active (live-edge sync is unsafe). */
+    fun isAdBreakActive(): Boolean =
+        type == STREAM && (
+            playingAds ||
+                videoSwapActive ||
+                proxyMediaPlaylist ||
+                shadowAdActive ||
+                hidden ||
+                adDelayJob?.isActive == true
+            )
+
     /** True only when the main video surface itself should be torn down (audio-only / chat-only / background video hidden). */
     fun shouldHidePlayerSurface(): Boolean {
         return videoHidden ||
@@ -3455,6 +3544,7 @@ class ExoPlayerService : BasePlaybackService() {
      */
     @Volatile
     private var shadowAdActive: Boolean = false
+    private var swapPlusActiveForStream: Boolean = false
 
     fun getAdblockInfo(): AdblockInfo? {
         if (type != STREAM) return null
@@ -3467,7 +3557,7 @@ class ExoPlayerService : BasePlaybackService() {
                     val base = swap.playerType ?: "backup"
                     val height = secondaryPlayer?.videoFormat?.height?.takeIf { it > 0 }
                         ?: if (swap.playerType == "autoplay" && quality?.name != VideoQuality.AUDIO_ONLY_QUALITY) 360 else null
-                    if (height != null) "$base (${height}p)" else base
+                    if (height != null) "$base · ${height}p" else base
                 }
             } ?: "backup"
             proxyMediaPlaylist -> "proxy"
@@ -3478,12 +3568,39 @@ class ExoPlayerService : BasePlaybackService() {
             backLiveFrom = 0L
             backLiveProgress = 0f
             if (shadowAdActive && !experimentalVodActive) {
-                val rollTitle = when (com.github.andreyasadchy.xtra.ui.tv.TvShadowAdblock.activeRollType(channelLogin)) {
+                val shadowInfo = com.github.andreyasadchy.xtra.ui.tv.TvShadowAdblock.activeAdInfo(channelLogin)
+                val rollType = shadowInfo?.rollType ?: com.github.andreyasadchy.xtra.ui.tv.TvShadowAdblock.activeRollType(channelLogin)
+                val rollTitle = when (rollType) {
                     "preroll" -> R.string.tv_adblock_ad_preroll
                     "midroll" -> R.string.tv_adblock_ad_midroll
                     else -> R.string.tv_adblock_ad
                 }
-                return AdblockInfo(getString(rollTitle), null, null)
+                val startMs = shadowInfo?.startWallMs
+                val endMs = shadowInfo?.endWallMs
+                val position = shadowInfo?.position ?: 0
+                val length = shadowInfo?.length ?: 0
+                val ended = endMs != null && now >= endMs
+                val effectivePosition = if (position > 0 && length > 0) {
+                    if (ended) minOf(position + 1, length) else position
+                } else 0
+                val remainingSec = if (startMs != null && endMs != null && !ended) {
+                    maxOf(1L, (endMs - now + 999) / 1000)
+                } else null
+                val progress = when {
+                    startMs != null && endMs != null && endMs > startMs && !ended ->
+                        ((now - startMs).toFloat() / (endMs - startMs)).coerceIn(0f, 1f)
+                    ended && position > 0 && length > 0 -> if (position >= length) 1f else 0f
+                    else -> null
+                }
+                val shadowSource = shadowInfo?.sourceLabel ?: player?.videoFormat?.height?.takeIf { it > 0 }?.let { "Swap+ · ${it}p" }
+                return AdblockInfo(
+                    title = getString(rollTitle),
+                    source = shadowSource,
+                    progress = progress,
+                    remainingSeconds = remainingSec,
+                    adPosition = effectivePosition,
+                    adCount = length,
+                )
             }
             if (experimentalNoticeTitleRes != 0) {
                 if (!streamPictureShown && player?.playbackState != Player.STATE_READY) {
@@ -3543,20 +3660,91 @@ class ExoPlayerService : BasePlaybackService() {
             // no stream without the ad: the picture waits for the end of the ad
             return AdblockInfo(ad + " · " + getString(R.string.tv_adblock_on_hold), fallbackLabel, null)
         }
-        val title = StringBuilder(ad)
-        if (position > 0 && length > 0) {
-            // between two ads the next one is not marked yet: its number already
-            title.append(' ').append(if (ended) minOf(position + 1, length) else position).append('/').append(length)
-        }
+        val effectivePosition = if (position > 0 && length > 0) {
+            if (ended) minOf(position + 1, length) else position
+        } else 0
+        val remainingSec = if (times != null && !ended) {
+            maxOf(1L, (times.end - now + 999) / 1000)
+        } else null
         val progress = when {
-            times != null && !ended -> {
-                title.append(" · ").append(maxOf(1L, (times.end - now + 999) / 1000)).append(" s")
-                ((now - times.start).toFloat() / (times.end - times.start)).coerceIn(0f, 1f)
-            }
+            times != null && !ended -> ((now - times.start).toFloat() / (times.end - times.start)).coerceIn(0f, 1f)
             ended && position > 0 && length > 0 -> if (position >= length) 1f else 0f
             else -> null
         }
-        return AdblockInfo(title.toString(), displaySource, progress)
+        return AdblockInfo(
+            title = ad,
+            source = displaySource,
+            progress = progress,
+            remainingSeconds = remainingSec,
+            adPosition = effectivePosition,
+            adCount = length,
+        )
+    }
+
+    /** Returns `(player/source, proxy)` summary lines for Stats for Nerds (TV & Mobile). */
+    fun getSourceAndProxyStats(): Pair<String, String> {
+        return when (type) {
+            VIDEO -> "VOD" to "None (direct)"
+            CLIP -> "Clip" to "None (direct)"
+            STREAM -> {
+                val prefs = prefs()
+                val configured = prefs.getString(C.TOKEN_PLAYER_TYPE, "site")
+                val swapPlusOn = TvExperimentalAdblock.isSwapPlusEnabled(this) && !useCustomProxy && !useStreamProxy
+                val mainType = when {
+                    swapPlusEmbedFallbackToSite -> "site"
+                    swapPlusOn && (configured.isNullOrBlank() || configured == "site") -> "embed"
+                    !swapPlusOn && TvExperimentalAdblock.isSwapAdblockEnabled(this) && !useCustomProxy && !useStreamProxy &&
+                        (configured.isNullOrBlank() || configured == "site") -> "popout"
+                    else -> configured?.takeIf { it.isNotBlank() } ?: "site"
+                }
+                val activeSwap = if (videoSwapActive && !hidden) videoSwapList?.getOrNull(currentVideoSwapItem) else null
+                val activeSwapProxyHost = activeSwap?.let { adProxyHost(it) }
+                val playerLabel = when {
+                    experimentalVodActive -> "DVR (live)"
+                    activeSwap != null -> if (activeSwapProxyHost != null) {
+                        "Swap (ad proxy)"
+                    } else {
+                        "Swap (${activeSwap.playerType ?: "backup"})"
+                    }
+                    proxyMediaPlaylist -> "Proxy (secondary)"
+                    shadowAdActive -> {
+                        val shadowSrc = com.github.andreyasadchy.xtra.ui.tv.TvShadowAdblock
+                            .activeAdInfo(channelLogin)?.sourceLabel?.substringBefore(" · ")?.trim()
+                            ?.takeIf { it.isNotEmpty() } ?: "shadow"
+                        "Swap+ ($shadowSrc)"
+                    }
+                    useCustomProxy -> "Custom proxy"
+                    else -> "Main ($mainType)"
+                }
+                val activeStreamProxy = if (useStreamProxy || proxyMediaPlaylist) {
+                    streamProxyList?.getOrNull(currentStreamProxy)
+                } else null
+                val proxyLabel = when {
+                    useCustomProxy -> {
+                        val host = customProxyList?.getOrNull(currentCustomProxy)?.let { customProxyHost(it) }
+                            ?: playlistUrl?.toUri()?.host?.removePrefix("www.")
+                        if (!host.isNullOrBlank()) "Custom (${TvProxyStatus.displayName(host)})" else "Custom proxy"
+                    }
+                    activeSwapProxyHost != null -> "Ad-only (${TvProxyStatus.displayName(activeSwapProxyHost)})"
+                    proxyMediaPlaylist -> {
+                        val host = activeStreamProxy?.host
+                        if (!host.isNullOrBlank()) "$host (playlist)" else "Stream proxy (playlist)"
+                    }
+                    useStreamProxy && activeStreamProxy != null -> {
+                        val scopes = buildList {
+                            if (activeStreamProxy.proxyPlaybackAccessToken) add("token")
+                            if (activeStreamProxy.proxyMultivariantPlaylist) add("m3u8")
+                            if (activeStreamProxy.proxyMediaPlaylist && mainPlayerProxiesMediaPlaylist) add("playlist")
+                        }
+                        val host = activeStreamProxy.host?.takeIf { it.isNotBlank() } ?: "stream proxy"
+                        if (scopes.isNotEmpty()) "$host (${scopes.joinToString(", ")})" else host
+                    }
+                    else -> "None (direct)"
+                }
+                playerLabel to proxyLabel
+            }
+            else -> "-" to "None (direct)"
+        }
     }
 
     /** Keeps the quality of the backup player in line with the quality chosen for the main one. */
@@ -3815,6 +4003,7 @@ class ExoPlayerService : BasePlaybackService() {
         experimentalVodCreatedAtMs = null
         experimentalVodBaseDir = null
         shadowAdActive = false
+        swapPlusActiveForStream = false
         com.github.andreyasadchy.xtra.ui.tv.TvVodAudioRecovery.clearActiveState()
         clearLivePauseState()
         // the main player stops first: while the ad blocker replaced an ad, it still played the ad behind (no picture,
@@ -3857,6 +4046,7 @@ class ExoPlayerService : BasePlaybackService() {
         secondaryPlayerTimerJob = null
         videoSwapActive = false
         this.proxyMediaPlaylist = false
+        this.mainPlayerProxiesMediaPlaylist = false
         if (hidden) {
             hidden = false
             player?.volume = userVolume()
@@ -4319,16 +4509,14 @@ class ExoPlayerService : BasePlaybackService() {
                         xtraModule.playerRepository.saveVideoPosition(VideoPosition(id, currentPosition))
                     }
                     saveTvResume(id, currentPosition)
-                    if (isTvDevice) {
-                        com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.onExplicitVodOpened(this, id.toString())
-                        com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.pushPositionAsync(
-                            context = this,
-                            xtraModule = xtraModule,
-                            videoId = videoId,
-                            positionMs = currentPosition,
-                            force = true,
-                        )
-                    }
+                    com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.onExplicitVodOpened(this, id.toString())
+                    com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.pushPositionAsync(
+                        context = this,
+                        xtraModule = xtraModule,
+                        videoId = videoId,
+                        positionMs = currentPosition,
+                        force = true,
+                    )
                 }
             }
         }
@@ -4436,6 +4624,102 @@ class ExoPlayerService : BasePlaybackService() {
         }
     }
 
+    enum class LiveSyncOutcome {
+        SYNCED,
+        ALREADY_AT_EDGE,
+        BLOCKED_BY_AD,
+    }
+
+    /**
+     * Forward-only catch-up to the tightest playable live edge:
+     * - Blocked during active ad breaks / Swap / Swap+ transitions.
+     * - VOD Adblock: seeks strictly forward to `vodDuration - 18s` (keeps ~2 ten-second VOD segments of
+     *   CDN safety margin without ever exiting VOD mode or jumping backwards).
+     * - Normal HLS live: seeks strictly forward to the true published playlist/buffer tip (~1.5s safety
+     *   margin instead of ExoPlayer's default -6s HLS offset) only when at least 1.5s can be gained.
+     */
+    fun syncToClosestLiveEdge(): LiveSyncOutcome {
+        if (type != STREAM) return LiveSyncOutcome.ALREADY_AT_EDGE
+        if (isAdBreakActive()) return LiveSyncOutcome.BLOCKED_BY_AD
+        val wasPaused = visiblePlayer?.playWhenReady == false && quality?.name != VideoQuality.CHAT_ONLY_QUALITY
+        val hadNonNormalSpeed = player?.playbackParameters?.speed != 1f
+        val wasTimeShifted = liveTimeShiftedBehindMs > 0L || livePausedAtElapsedMs > 0L || experimentalVodUserRewound
+        if (hadNonNormalSpeed) {
+            player?.setPlaybackSpeed(1f)
+        }
+        if (experimentalVodActive) {
+            val p = player ?: return LiveSyncOutcome.ALREADY_AT_EDGE
+            val dur = (p.currentManifest as? HlsManifest)?.mediaPlaylist?.durationUs?.div(1000L)?.takeIf { it > 0L }
+                ?: p.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0L }
+                ?: return LiveSyncOutcome.ALREADY_AT_EDGE
+            val currentPos = p.currentPosition.coerceAtLeast(0L)
+            val targetPos = computeForwardVodAdblockTargetMs(currentPos, dur)
+            if (targetPos != null) {
+                lastUserSeekAt = android.os.SystemClock.elapsedRealtime()
+                pendingSeekPosition = null
+                clearLivePauseState()
+                expWasRewoundBeforePause = false
+                experimentalVodUserRewound = false
+                p.seekTo(targetPos)
+                if (wasPaused) {
+                    play()
+                }
+                return LiveSyncOutcome.SYNCED
+            }
+            if (wasPaused || hadNonNormalSpeed || wasTimeShifted) {
+                clearLivePauseState()
+                expWasRewoundBeforePause = false
+                experimentalVodUserRewound = false
+                if (wasPaused) {
+                    play()
+                }
+                return LiveSyncOutcome.SYNCED
+            }
+            return LiveSyncOutcome.ALREADY_AT_EDGE
+        }
+        val p = visiblePlayer ?: return LiveSyncOutcome.ALREADY_AT_EDGE
+        val timeline = p.currentTimeline
+        if (timeline.isEmpty || p.currentMediaItemIndex !in 0 until timeline.windowCount) {
+            return LiveSyncOutcome.ALREADY_AT_EDGE
+        }
+        val window = Timeline.Window()
+        timeline.getWindow(p.currentMediaItemIndex, window)
+        if (!window.isDynamic && !p.isCurrentMediaItemLive) {
+            return LiveSyncOutcome.ALREADY_AT_EDGE
+        }
+        val windowDur = window.durationMs.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0L }
+            ?: return LiveSyncOutcome.ALREADY_AT_EDGE
+        val currentPos = p.currentPosition.coerceAtLeast(0L)
+        val targetPos = computeForwardLiveHlsTargetMs(
+            currentPosMs = currentPos,
+            bufferedPosMs = p.bufferedPosition.coerceAtLeast(0L),
+            windowDurationMs = windowDur,
+            prefetchMs = prefetchDurationMs(p),
+            swapPlusActive = swapPlusActiveForStream,
+        )
+        if (targetPos != null) {
+            lastUserSeekAt = android.os.SystemClock.elapsedRealtime()
+            pendingSeekPosition = null
+            clearLivePauseState()
+            p.seekTo(targetPos)
+            if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) {
+                p.prepare()
+            }
+            if (wasPaused) {
+                play()
+            }
+            return LiveSyncOutcome.SYNCED
+        }
+        if (wasPaused || hadNonNormalSpeed || wasTimeShifted) {
+            clearLivePauseState()
+            if (wasPaused) {
+                play()
+            }
+            return LiveSyncOutcome.SYNCED
+        }
+        return LiveSyncOutcome.ALREADY_AT_EDGE
+    }
+
     fun changeVolume(volume: Float) {
         val secondaryPlayer = secondaryPlayer
         if (secondaryPlayer != null) {
@@ -4523,7 +4807,12 @@ class ExoPlayerService : BasePlaybackService() {
      * Resilient background live-stream recovery: retries fetching a fresh Twitch access token with exponential backoff
      * when a brief Wi-Fi/CDN blip interrupts playback, stopping cleanly if Twitch confirms the streamer went offline.
      */
-    private fun scheduleLiveRecovery(generation: Int, login: String?, initialDelayMs: Long? = null) {
+    private fun scheduleLiveRecovery(
+        generation: Int,
+        login: String?,
+        initialDelayMs: Long? = null,
+        checkOfflineImmediately: Boolean = false,
+    ) {
         if (login.isNullOrBlank() || type != STREAM || intentionalStopOrPause || streamEnded ||
             waitingIntegrity || quality?.name == VideoQuality.CHAT_ONLY_QUALITY
         ) {
@@ -4558,7 +4847,7 @@ class ExoPlayerService : BasePlaybackService() {
             if (visiblePlayer?.isPlaying == true) {
                 return@launch
             }
-            if (attempt >= 1 && isNetworkValidated()) {
+            if ((attempt >= 1 || checkOfflineImmediately) && isNetworkValidated()) {
                 val stillLive = runCatching {
                     val user = xtraModule.graphQLRepository.loadQueryUsersStream(
                         networkLibrary = prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
@@ -4571,6 +4860,7 @@ class ExoPlayerService : BasePlaybackService() {
                 if (!stillLive) {
                     if (generation == streamGeneration && channelLogin == login && !streamEnded) {
                         streamEnded = true
+                        player?.stop()
                         serviceListener?.toast(R.string.stream_ended, Toast.LENGTH_LONG)
                     }
                     return@launch
@@ -4589,8 +4879,8 @@ class ExoPlayerService : BasePlaybackService() {
     /**
      * Lightweight defensive watchdog for long-running live streams: completely inert while playback advances normally,
      * during intentional pause/stop, ad blocking, or genuine stream end; after ~5s of silent STATE_IDLE / unintended
-     * pause / frozen position (or 15s of zero-progress buffering), performs a soft kick to the live edge first (just
-     * like pressing Play on the remote) and escalates to a full token reload only if needed.
+     * pause / frozen position (or 8s of initial zero-frame buffering / 15s of mid-stream zero-progress buffering),
+     * checks offline status / recovers automatically.
      */
     private fun startLiveWatchdog() {
         lifecycleScope.launch {
@@ -4598,6 +4888,7 @@ class ExoPlayerService : BasePlaybackService() {
             var idleOrPausedSec = 0
             var frozenReadySec = 0
             var stuckBufferingSec = 0
+            var initialBufferingSec = 0
             var healthyPlaySec = 0
             var lastPos = androidx.media3.common.C.TIME_UNSET
             var lastBuffered = androidx.media3.common.C.TIME_UNSET
@@ -4607,6 +4898,7 @@ class ExoPlayerService : BasePlaybackService() {
                 idleOrPausedSec = 0
                 frozenReadySec = 0
                 stuckBufferingSec = 0
+                initialBufferingSec = 0
                 healthyPlaySec = 0
                 lastPos = androidx.media3.common.C.TIME_UNSET
                 lastBuffered = androidx.media3.common.C.TIME_UNSET
@@ -4650,6 +4942,7 @@ class ExoPlayerService : BasePlaybackService() {
                 if (!p.playWhenReady) {
                     frozenReadySec = 0
                     stuckBufferingSec = 0
+                    initialBufferingSec = 0
                     healthyPlaySec = 0
                     idleOrPausedSec++
                     if (idleOrPausedSec >= 5) {
@@ -4685,6 +4978,7 @@ class ExoPlayerService : BasePlaybackService() {
                     Player.STATE_IDLE -> {
                         frozenReadySec = 0
                         stuckBufferingSec = 0
+                        initialBufferingSec = 0
                         healthyPlaySec = 0
                         idleOrPausedSec++
                         if (idleOrPausedSec >= 5) {
@@ -4701,6 +4995,7 @@ class ExoPlayerService : BasePlaybackService() {
                     Player.STATE_READY -> {
                         idleOrPausedSec = 0
                         stuckBufferingSec = 0
+                        initialBufferingSec = 0
                         val pos = p.currentPosition
                         if (p.isPlaying && pos != lastPos) {
                             frozenReadySec = 0
@@ -4732,6 +5027,24 @@ class ExoPlayerService : BasePlaybackService() {
                         healthyPlaySec = 0
                         val pos = p.currentPosition
                         val buf = p.bufferedPosition
+                        val awaitingFirstOutput = !streamPictureShown &&
+                            (quality?.name != VideoQuality.AUDIO_ONLY_QUALITY || pos <= 0L)
+                        if (awaitingFirstOutput) {
+                            initialBufferingSec++
+                            if (initialBufferingSec >= INITIAL_BUFFERING_OFFLINE_CHECK_SEC) {
+                                initialBufferingSec = 0
+                                stuckBufferingSec = 0
+                                softKickUsed = false
+                                scheduleLiveRecovery(
+                                    streamGeneration,
+                                    channelLogin,
+                                    initialDelayMs = 250L,
+                                    checkOfflineImmediately = true,
+                                )
+                            }
+                        } else {
+                            initialBufferingSec = 0
+                        }
                         if (pos == lastPos && buf == lastBuffered) {
                             stuckBufferingSec++
                             if (stuckBufferingSec >= 15) {
@@ -4885,11 +5198,16 @@ class ExoPlayerService : BasePlaybackService() {
                             (PlaybackState.ACTION_STOP
                                     or PlaybackState.ACTION_PAUSE
                                     or PlaybackState.ACTION_PLAY
-                                    or PlaybackState.ACTION_REWIND
                                     or PlaybackState.ACTION_SET_RATING
                                     or PlaybackState.ACTION_PLAY_PAUSE
                                     or PlaybackState.ACTION_PREPARE).let {
-                                if (!(isTvDevice && type == STREAM)) {
+                                if (canMediaSessionRewind(KeyEvent.KEYCODE_MEDIA_REWIND)) {
+                                    it or PlaybackState.ACTION_REWIND
+                                } else {
+                                    it
+                                }
+                            }.let {
+                                if (canMediaSessionFastForward(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)) {
                                     it or PlaybackState.ACTION_FAST_FORWARD
                                 } else {
                                     it
@@ -4923,6 +5241,18 @@ class ExoPlayerService : BasePlaybackService() {
     }
 
     private val isTvDevice by lazy { resources.getBoolean(R.bool.isTv) }
+
+    private fun isMediaKeyBoundOnTv(keyCode: Int): Boolean =
+        isTvDevice && (
+            com.github.andreyasadchy.xtra.ui.tv.TvRemoteKeys.customShortActionForKey(this, keyCode) != null ||
+                com.github.andreyasadchy.xtra.ui.tv.TvRemoteKeys.customLongActionForKey(this, keyCode) != null
+            )
+
+    private fun canMediaSessionRewind(keyCode: Int): Boolean =
+        !(isTvDevice && type == STREAM && !experimentalVodActive) && !isMediaKeyBoundOnTv(keyCode)
+
+    private fun canMediaSessionFastForward(keyCode: Int): Boolean =
+        !(isTvDevice && type == STREAM) && !isMediaKeyBoundOnTv(keyCode)
 
     /**
      * TV: the app holds the audio focus while the stream or the video plays (or loads to play), whichever player shows it,
@@ -5077,6 +5407,8 @@ class ExoPlayerService : BasePlaybackService() {
 
     /** What the notification sent last showed: it is only sent again when something of it changed (not at every playlist). */
     private var lastNotificationKey: String? = null
+    private var lastNotificationSentAt = 0L
+    private var pendingNotificationJob: Job? = null
 
     private fun sendNotification(bitmap: Bitmap?) {
         (secondaryPlayer ?: player)?.let { player ->
@@ -5090,6 +5422,22 @@ class ExoPlayerService : BasePlaybackService() {
             if (key == lastNotificationKey) {
                 return
             }
+            val now = android.os.SystemClock.elapsedRealtime()
+            val elapsed = now - lastNotificationSentAt
+            if (lastNotificationSentAt != 0L && elapsed < NOTIFICATION_MIN_INTERVAL_MS) {
+                pendingNotificationJob?.cancel()
+                pendingNotificationJob = lifecycleScope.launch {
+                    delay(NOTIFICATION_MIN_INTERVAL_MS - elapsed)
+                    pendingNotificationJob = null
+                    if (created && started) {
+                        sendNotification(resolveArtworkBitmap())
+                    }
+                }
+                return
+            }
+            pendingNotificationJob?.cancel()
+            pendingNotificationJob = null
+            lastNotificationSentAt = now
             lastNotificationKey = key
             val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(this, getString(R.string.notification_playback_channel_id))
@@ -5308,15 +5656,13 @@ class ExoPlayerService : BasePlaybackService() {
                                     xtraModule.playerRepository.saveVideoPosition(VideoPosition(id, currentPosition))
                                 }
                                 saveTvResume(id, currentPosition)
-                                if (isTvDevice) {
-                                    com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.pushPositionAsync(
-                                        context = this,
-                                        xtraModule = xtraModule,
-                                        videoId = videoId,
-                                        positionMs = currentPosition,
-                                        force = true,
-                                    )
-                                }
+                                com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.pushPositionAsync(
+                                    context = this,
+                                    xtraModule = xtraModule,
+                                    videoId = videoId,
+                                    positionMs = currentPosition,
+                                    force = true,
+                                )
                             }
                         }
                         OFFLINE_VIDEO -> {
@@ -5374,16 +5720,14 @@ class ExoPlayerService : BasePlaybackService() {
                                         xtraModule.playerRepository.saveVideoPosition(VideoPosition(id, currentPosition))
                                     }
                                     saveTvResume(id, currentPosition)
-                                    if (isTvDevice) {
-                                        com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.onExplicitVodOpened(this, id.toString())
-                                        com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.pushPositionAsync(
-                                            context = this,
-                                            xtraModule = xtraModule,
-                                            videoId = videoId,
-                                            positionMs = currentPosition,
-                                            force = forceSync || isPaused,
-                                        )
-                                    }
+                                    com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.onExplicitVodOpened(this, id.toString())
+                                    com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.pushPositionAsync(
+                                        context = this,
+                                        xtraModule = xtraModule,
+                                        videoId = videoId,
+                                        positionMs = currentPosition,
+                                        force = forceSync || isPaused,
+                                    )
                                 }
                             }
                             OFFLINE_VIDEO -> {
@@ -5478,6 +5822,9 @@ class ExoPlayerService : BasePlaybackService() {
         lastPlaybackStateKey = null
         lastMetadataKey = null
         lastNotificationKey = null
+        lastNotificationSentAt = 0L
+        pendingNotificationJob?.cancel()
+        pendingNotificationJob = null
         savePositionTimer?.cancel()
         savePositionTimer = null
         vodSeekSaveHandler.removeCallbacks(vodSeekSaveRunnable)
@@ -5501,11 +5848,13 @@ class ExoPlayerService : BasePlaybackService() {
         playingAds = false
         videoSwapActive = false
         proxyMediaPlaylist = false
+        mainPlayerProxiesMediaPlaylist = false
         hidden = false
         fallbackH264ForStream = false
         swapPlusForceH264ForStream = false
         swapPlusEmbedFallbackToSite = false
         shadowAdActive = false
+        swapPlusActiveForStream = false
         com.github.andreyasadchy.xtra.ui.tv.TvVodAudioRecovery.clearActiveState()
         com.github.andreyasadchy.xtra.ui.tv.TvShadowAdblock.stopAll()
     }
@@ -5676,9 +6025,11 @@ class ExoPlayerService : BasePlaybackService() {
             "web" to "popout",
         )
         const val MULTIVARIANT_PLAYLIST_REGEX = "^usher\\.ttvnw\\.net$"
-        const val MEDIA_PLAYLIST_REGEX = "^(?:[a-z0-9-]+\\.playlist\\.(?:live-video|ttvnw)\\.net|video-weaver\\.[a-z0-9-]+\\.hls\\.ttvnw\\.net)$"
+        const val MEDIA_PLAYLIST_REGEX = "^(?:[a-z0-9.-]+\\.playlist\\.(?:live-video|ttvnw)\\.net|video-weaver\\.[a-z0-9-]+\\.hls\\.(?:live-video|ttvnw)\\.net)$"
 
         private const val NOTIFICATION_ID = 1001
+        private const val NOTIFICATION_MIN_INTERVAL_MS = 300L
+        private const val INITIAL_BUFFERING_OFFLINE_CHECK_SEC = 8
         private const val GROUP_KEY = "com.github.andreyasadchy.xtra.PLAYBACK_NOTIFICATIONS"
 
         private const val REQUEST_CODE_RESUME = 0
@@ -5700,5 +6051,53 @@ class ExoPlayerService : BasePlaybackService() {
 
         @Volatile
         var pendingDvrResume: PendingDvrResume? = null
+
+        private const val LIVE_SYNC_MIN_GAIN_MS = 1_500L
+        private const val VOD_ADBLOCK_SYNC_MARGIN_MS = 18_000L
+        private const val LIVE_HLS_TAIL_SAFETY_MS = 2_500L
+        private const val LIVE_HLS_BUFFERED_TAIL_MS = 1_500L
+        private const val LIVE_HLS_MAX_TIP_MARGIN_MS = 2_000L
+        private const val LIVE_HLS_SWAP_PLUS_SAFETY_MS = 4_000L
+
+        /**
+         * Returns a strictly-forward seek target inside an ongoing VOD Adblock playlist
+         * (`duration - 18s`), or `null` when playback is already at or ahead of the safe edge.
+         */
+        internal fun computeForwardVodAdblockTargetMs(
+            currentPosMs: Long,
+            vodDurationMs: Long,
+        ): Long? {
+            if (vodDurationMs <= 0L) return null
+            val safeCurrent = currentPosMs.coerceAtLeast(0L)
+            val target = (vodDurationMs - VOD_ADBLOCK_SYNC_MARGIN_MS).coerceAtLeast(0L)
+            return target.takeIf { it > safeCurrent + LIVE_SYNC_MIN_GAIN_MS }
+        }
+
+        /**
+         * Returns a strictly-forward seek target at the safest tight edge of a live HLS window
+         * (accounting for Twitch prefetch tags, already-buffered RAM, and extra Swap+ headroom),
+         * or `null` when playback is already within `1.5s` of the safe live edge.
+         */
+        internal fun computeForwardLiveHlsTargetMs(
+            currentPosMs: Long,
+            bufferedPosMs: Long,
+            windowDurationMs: Long,
+            prefetchMs: Long,
+            swapPlusActive: Boolean = false,
+        ): Long? {
+            if (windowDurationMs <= 0L) return null
+            val safeCurrent = currentPosMs.coerceAtLeast(0L)
+            val tailSafety = if (swapPlusActive) LIVE_HLS_SWAP_PLUS_SAFETY_MS else LIVE_HLS_TAIL_SAFETY_MS
+            val bufferedTail = if (swapPlusActive) LIVE_HLS_SWAP_PLUS_SAFETY_MS else LIVE_HLS_BUFFERED_TAIL_MS
+            val maxTipMargin = if (swapPlusActive) LIVE_HLS_SWAP_PLUS_SAFETY_MS else LIVE_HLS_MAX_TIP_MARGIN_MS
+            val maxAllowedTip = (windowDurationMs - maxTipMargin).coerceAtLeast(0L)
+            val publishedTip = (windowDurationMs - prefetchMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+            val playlistEdge = (publishedTip - tailSafety).coerceAtLeast(0L)
+            val bufferedEdge = (bufferedPosMs.coerceAtLeast(0L) - bufferedTail)
+                .coerceAtLeast(0L)
+                .coerceAtMost(maxAllowedTip)
+            val target = maxOf(playlistEdge, bufferedEdge).coerceAtMost(maxAllowedTip)
+            return target.takeIf { it > safeCurrent + LIVE_SYNC_MIN_GAIN_MS }
+        }
     }
 }

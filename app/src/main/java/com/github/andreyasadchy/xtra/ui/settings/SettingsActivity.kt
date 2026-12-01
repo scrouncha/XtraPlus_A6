@@ -1091,6 +1091,17 @@ class SettingsActivity : AppCompatActivity() {
                     updateMobileRootSummaries()
                     true
                 }
+                findPreference<SwitchPreferenceCompat>(C.TV_SYNC_VOD_HISTORY)?.setOnPreferenceChangeListener { _, newValue ->
+                    if (newValue == true) {
+                        val appCtx = requireContext().applicationContext
+                        com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.pullFromTwitchAsync(
+                            context = appCtx,
+                            xtraModule = (appCtx as com.github.andreyasadchy.xtra.XtraApp).xtraModule,
+                            force = true,
+                        )
+                    }
+                    true
+                }
                 updateMobileRootSummaries()
             }
             findPreference<Preference>("about_app")?.apply {
@@ -2016,7 +2027,7 @@ class SettingsActivity : AppCompatActivity() {
                     "player_menu" to R.drawable.baseline_settings_black_24,
                     "player_gamesbutton" to R.drawable.baseline_format_list_bulleted_black_24,
                     "player_restart" to R.drawable.baseline_replay_black_24,
-                    "player_seeklive" to androidx.media3.ui.R.drawable.exo_icon_fastforward,
+                    "player_seeklive" to R.drawable.ic_sync_live_edge,
                     "player_volumebutton" to R.drawable.baseline_volume_up_black_24,
                     "player_audio_compressor_button" to R.drawable.baseline_audio_compressor_off_24dp,
                     "player_mode" to R.drawable.baseline_audiotrack_black_24,

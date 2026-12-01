@@ -114,6 +114,7 @@
     <string name="time_followed">追隨的時間</string>
     <string name="alphabetically">字母順序</string>
     <string name="last_broadcast">最後的直播</string>
+    <string name="sort_live_first">直播優先</string>
     <string name="order">排序</string>
     <string name="descending">遞增</string>
     <string name="ascending">遞減</string>
@@ -319,7 +320,7 @@
     <string name="handle_audio_becoming_noisy">耳機連線斷開時暫停</string>
     <string name="proxy_playback_access_token">Proxy 播放存取權杖</string>
     <string name="proxy_multivariant_playlist">Proxy 多變數播放清單</string>
-    <string name="proxy_media_playlist">如果偵測到廣告則代理媒體播放清單</string>
+    <string name="proxy_media_playlist">代理媒體播放清單</string>
     <string name="proxy_host">主機</string>
     <string name="proxy_port">通訊埠</string>
     <string name="proxy_user">使用者名稱</string>
@@ -446,7 +447,11 @@
     <string name="minimize">最小化</string>
     <string name="player_menu_settings">播放選單設定</string>
     <string name="chapters">章節</string>
-    <string name="seek_to_live">跳轉至實況</string>
+    <string name="seek_to_live">同步至直播</string>
+    <string name="seek_to_live_summary">在可點擊膠囊上顯示直播延遲，隨時跳回盡可能接近即時畫面</string>
+    <string name="synced_to_live">已同步至直播</string>
+    <string name="already_at_live_edge">已處於最接近直播的位置</string>
+    <string name="sync_to_live_ad_unavailable">廣告期間無法同步至直播</string>
     <string name="audio_compressor">音訊壓縮器</string>
     <string name="subtitles">字幕</string>
     <string name="chat_input_toggle">聊天輸入切換</string>
@@ -597,7 +602,7 @@
     <string name="tv_live">直播</string>
     <string name="tv_stats_for_nerds">詳細統計資料</string>
     <string name="tv_reload">重新載入</string>
-    <string name="tv_go_to_live">回到直播</string>
+    <string name="tv_go_to_live">同步至直播</string>
     <string name="tv_more">更多</string>
     <string name="tv_aspect_ratio">長寬比</string>
     <string name="tv_write_message">在聊天室發言</string>
@@ -932,7 +937,7 @@
     <string name="tv_proxy_mode_always">始終</string>
     <string name="tv_proxy_mode_ads">僅在廣告期間</string>
     <string name="tv_proxies_1440p">公共代理最高 1080p。要 1440p，請使用支援它的代理，或選擇「僅在廣告期間」，廣告以外即可獲得 1440p。</string>
-    <string name="tv_adblock_summary_1440p">廣告期間暫時切換至 360p，結束後恢復最高畫質（支援 1440p）。</string>
+    <string name="tv_adblock_summary_1440p">廣告期間會短暫中斷並切換至 360p，結束後恢復最高畫質（支援 1440p）。</string>
     <string name="tv_chat_sub_prime">Prime</string>
     <string name="tv_chat_sub_tier">%1$d 級</string>
     <string name="tv_chat_sub">%1$s 訂閱了</string>
@@ -1498,10 +1503,10 @@
     <string name="tv_chat_qr_regenerate">重新產生 QR 連結</string>
     <string name="tv_chat_qr_regenerated">已產生新的 QR 連結 — 先前的裝置已中斷連線</string>
     <string name="tv_chat_qr_reconnect">重新連線</string>
-    <string name="tv_adblock_swap_desc">廣告期間降至 360p。支援 1440p。</string>
+    <string name="tv_adblock_swap_desc">廣告期間會有短暫中斷並降至 360p。支援 1440p。</string>
     <string name="tv_adblock_swap_plus_title">Adblock (Swap+)</string>
-    <string name="tv_adblock_swap_plus_desc">無縫去廣告，最高 1080p（不支援 1440p）。多畫面與子母畫面使用 Swap。</string>
-    <string name="tv_adblock_swap_plus_summary">無縫替換廣告，不卡頓也不降至 360p。最高 1080p（不支援 1440p）。在多畫面與子母畫面中將由 Swap 接手。</string>
+    <string name="tv_adblock_swap_plus_desc">廣告期間依然保持 1080p 流暢播放（不支援 1440p）。多畫面與子母畫面使用 Swap。</string>
+    <string name="tv_adblock_swap_plus_summary">廣告插播期間保持 1080p 畫質與流暢播放，無中斷且不降至 360p（不支援 1440p）。多畫面和子母畫面模式回退至 Swap。</string>
     <string name="tv_adblock_vod_desc">延遲約 30 秒，無廣告。支援 1440p（需開啟 VOD）。</string>
     <string name="tv_vod_audio_recovery">還原 VOD 靜音音訊</string>
     <string name="tv_vod_audio_recovery_summary">當原始音訊仍在 Twitch 可用時，嘗試還原 VOD、直播 DVR 回看與 Adblock (VOD) 中被 DMCA 靜音的片段（視個別 VOD 而定，不保證 100% 成功）。進度條顯示綠色（已還原）與紅色（靜音）。</string>
@@ -1549,8 +1554,8 @@
     <string name="interface_mode_tv">電視</string>
     <string name="interface_mode_mobile">手機</string>
     <string name="mobile_accent_color_title">強調色</string>
-    <string name="mobile_adblock_swap_plus_desc">無縫播放，最高 1080p（不支援 1440p）。</string>
-    <string name="mobile_adblock_swap_plus_summary">無縫替換廣告，不卡頓也不降至 360p。最高 1080p（不支援 1440p）。</string>
+    <string name="mobile_adblock_swap_plus_desc">廣告期間依然保持 1080p 流暢播放（不支援 1440p）。</string>
+    <string name="mobile_adblock_swap_plus_summary">廣告插播期間保持 1080p 畫質與流暢播放，無中斷且不降至 360p（不支援 1440p）。</string>
     <string name="mobile_adblock_vod_desc">延遲約 30 秒，無廣告。支援 1440p（需開啟 VOD）。</string>
     <string name="mobile_adblock_vod_summary">透過目前直播 VOD 播放（約延遲 30 秒）以略過廣告。支援 1440p（需頻道開啟 VOD）。</string>
     <string name="proxy_protocol">通訊協定</string>
@@ -1558,6 +1563,8 @@
     <string name="show_stream_language">顯示直播語言</string>
     <string name="show_stream_language_summary">在直播縮圖右上角顯示小巧的語言代碼標籤</string>
     <string name="tv_remote_action_scroll_chat">捲動聊天室</string>
+    <string name="tv_remote_action_chat_qr">手機聊天 (QR)</string>
     <string name="tv_chat_scroll_hint_paused">聊天已暫停 · ▲▼ 捲動 · 確認 回到最新 · 返回 離開</string>
     <string name="tv_chat_scroll_hint_live">即時聊天 · ▲▼ 捲動 · 返回 離開</string>
+    <string name="use_gql_recent_messages">登入時直接從 Twitch 載入最近訊息</string>
 </resources>

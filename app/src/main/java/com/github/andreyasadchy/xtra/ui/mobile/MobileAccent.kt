@@ -6,7 +6,6 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.TextView
@@ -139,28 +138,14 @@ object MobileAccent {
     }
 
     /**
-     * Applies a subtle top ambient glow over the theme background on mobile dark/AMOLED screens.
-     * Leaves the lower 70%+ untouched so AMOLED stays pure black. Strictly no-op on TV and Light theme.
+     * Applies the clean solid theme background on mobile screens (no tinted ambient glow).
+     * Strictly no-op on TV.
      */
     fun applyScreenAmbient(view: View) {
         val context = view.context
         if (TvUi.isTv(context)) return
         val baseBg = MaterialColors.getColor(context, android.R.attr.colorBackground, 0xFF121212.toInt())
-        val accent = color(context)
-        if (accent == null || isLightTheme(context)) {
-            view.background = ColorDrawable(baseBg)
-            return
-        }
-        val topGlow = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(
-                ColorUtils.setAlphaComponent(accent, 34),
-                ColorUtils.setAlphaComponent(accent, 10),
-                Color.TRANSPARENT,
-                Color.TRANSPARENT,
-            ),
-        )
-        view.background = LayerDrawable(arrayOf(ColorDrawable(baseBg), topGlow))
+        view.background = ColorDrawable(baseBg)
     }
 
     /**

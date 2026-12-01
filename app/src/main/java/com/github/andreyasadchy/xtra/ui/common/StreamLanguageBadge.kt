@@ -54,13 +54,18 @@ object StreamLanguageBadge {
         else -> null
     }
 
-    /** Returns a bounded 14x10 dp vector [Drawable] for Android Views (`TextView` compound drawable), or null. */
-    fun createFlagDrawable(context: Context, code: String): Drawable? {
+    /** Returns a bounded vector [Drawable] for Android Views (`TextView` compound drawable), or null. */
+    fun createFlagDrawable(
+        context: Context,
+        code: String,
+        widthDp: Float = 14f,
+        heightDp: Float = 10f,
+    ): Drawable? {
         val spec = flagSpec(code) ?: return null
         val density = context.resources.displayMetrics.density
-        val w = (14f * density).roundToInt().coerceAtLeast(1)
-        val h = (10f * density).roundToInt().coerceAtLeast(1)
-        val radius = 2f * density
+        val w = (widthDp * density).roundToInt().coerceAtLeast(1)
+        val h = (heightDp * density).roundToInt().coerceAtLeast(1)
+        val radius = (heightDp * 0.2f) * density
         return MiniFlagDrawable(spec, w, h, radius, density).apply {
             setBounds(0, 0, w, h)
         }

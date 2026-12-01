@@ -30,7 +30,7 @@ class LiveNotificationWorker(
         xtraModule = (context as XtraApp).xtraModule
         val streams = xtraModule.notificationsRepository.getNewStreams(
             networkLibrary = context.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-            gqlHeaders = TwitchApiHelper.getGQLHeaders(context, true),
+            gqlHeaders = TwitchApiHelper.getGQLAccountHeaders(context),
             helixHeaders = TwitchApiHelper.getHelixHeaders(context),
         )
         if (streams.isNotEmpty()) {

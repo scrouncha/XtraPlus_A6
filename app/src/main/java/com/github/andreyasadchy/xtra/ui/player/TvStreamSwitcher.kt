@@ -788,7 +788,7 @@ object TvStreamSwitcher {
             }
             dialog.dismiss()
             val all = (adapter.streams + streams + seen.values).distinctBy { it.channelLogin }
-            selection?.onValidate(all.filter { it.channelLogin in logins }.sortedBy { if (it.channelLogin == currentChannelLogin) 0 else 1 })
+            selection.onValidate(all.filter { it.channelLogin in logins }.sortedBy { if (it.channelLogin == currentChannelLogin) 0 else 1 })
         }
 
         // Fixed constant height prevents any vertical jump/slide when switching categories or hitting an empty tab

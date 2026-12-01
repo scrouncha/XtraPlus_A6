@@ -23,6 +23,8 @@ class User(
     /** TV, followed channels: the category and the viewers of the stream when the channel is live. */
     var liveGame: String? = null,
     var liveViewers: Int? = null,
+    /** Configured channel broadcast title (also available when offline). */
+    var broadcastTitle: String? = null,
 ) : Parcelable {
 
     val profileImage: String?

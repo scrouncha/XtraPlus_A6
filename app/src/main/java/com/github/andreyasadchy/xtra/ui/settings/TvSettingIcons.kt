@@ -119,6 +119,7 @@ object TvSettingIcons {
         "chat_hide_bots" to R.drawable.tv_ic_block,
         "chat_blocked_users" to R.drawable.tv_ic_person,
         "chat_show_replies" to R.drawable.tv_ic_chat_message,
+        "chat_use_gql_recent_messages" to R.drawable.tv_ic_history,
         "chat_highlight_mentions" to R.drawable.tv_ic_chat_message,
         "chat_shared_badges" to R.drawable.tv_ic_streamers,
         "chat_highlighted_users" to R.drawable.tv_ic_star,

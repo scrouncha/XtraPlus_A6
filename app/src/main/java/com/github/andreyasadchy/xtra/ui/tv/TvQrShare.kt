@@ -117,7 +117,7 @@ object TvQrShare {
         videoId: String?,
         offsetSeconds: Double?,
     ) {
-        val gqlToken = TwitchApiHelper.getGQLHeaders(context, true)[C.HEADER_TOKEN]
+        val gqlToken = TwitchApiHelper.getGQLAccountHeaders(context)[C.HEADER_TOKEN]
         val helixToken = TwitchApiHelper.getHelixHeaders(context)[C.HEADER_TOKEN]
         if (gqlToken.isNullOrBlank() && helixToken.isNullOrBlank()) {
             TvToast.makeText(context, R.string.tv_clip_login_required, Toast.LENGTH_SHORT).show()
@@ -133,7 +133,7 @@ object TvQrShare {
             val closeRequester = remember { FocusRequester() }
 
             LaunchedEffect(Unit) {
-                val headers = TwitchApiHelper.getGQLHeaders(context, true)
+                val headers = TwitchApiHelper.getGQLAccountHeaders(context)
                 var resolvedBroadcasterId = broadcasterId?.takeIf { it.isNotBlank() }
                 if (resolvedBroadcasterId == null && !channelLogin.isNullOrBlank()) {
                     resolvedBroadcasterId = runCatching {

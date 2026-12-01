@@ -82,7 +82,7 @@ class FollowedStreamsDataSource(
                 while (finalNextKey != null && !offset.isNullOrBlank() && pages < 4) {
                     pages++
                     val extra = runCatching {
-                        loadFromApi(LoadParams.Append(finalNextKey!!, 100, false)) as? LoadResult.Page
+                        loadFromApi(LoadParams.Append(finalNextKey, 100, false)) as? LoadResult.Page
                     }.getOrNull() ?: break
                     extra.data.forEach { stream ->
                         if (list.none { it.channelId == stream.channelId }) {

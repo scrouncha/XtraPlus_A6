@@ -749,6 +749,18 @@ class GridRecyclerView : RecyclerView {
         val columns = getColumnsForConfiguration(newConfig)
         gridLayoutManager.spanCount = columns
         addItemDecoration(columns)
+        if (!isTv) {
+            recycledViewPool.clear()
+            invalidateItemDecorations()
+            val curAdapter = adapter
+            val count = curAdapter?.itemCount ?: 0
+            if (count > 0) {
+                curAdapter?.notifyItemRangeChanged(0, count)
+            }
+            post {
+                requestLayout()
+            }
+        }
     }
 
     private fun getColumnsForConfiguration(configuration: Configuration): Int {
@@ -758,6 +770,7 @@ class GridRecyclerView : RecyclerView {
         val isCompactPosterOrAvatar = adapter is GamesAdapter ||
             adapter is FollowedGamesAdapter ||
             adapter is FollowedChannelsAdapter ||
+            adapter is com.github.andreyasadchy.xtra.ui.search.channels.ChannelSearchAdapter ||
             adapter is com.github.andreyasadchy.xtra.ui.player.PlayerGamesDialogAdapter
         return if (isCompactPosterOrAvatar) {
             maxOf(if (isPortrait) 2 else 3, base)

@@ -251,6 +251,7 @@ class StreamsAdapter(
                         thumbnail.visibility = View.GONE
                     }
                     mobileLiveBadge?.visibility = if (item.thumbnailURL != null) View.VISIBLE else View.GONE
+                    thumbnailBottomScrim?.visibility = if (item.thumbnailURL != null) View.VISIBLE else View.GONE
                     val mobileCols = if (!isTv) {
                         if (context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
                             context.prefs().getString(C.PORTRAIT_COLUMN_COUNT, "1")?.toIntOrNull() ?: 1
@@ -263,7 +264,7 @@ class StreamsAdapter(
                         viewers.visibility = View.VISIBLE
                         val count = item.viewerCount ?: 0
                         val formatted = TwitchApiHelper.formatCount(count, context.prefs().getBoolean(C.UI_TRUNCATE_VIEW_COUNT, true))
-                        viewers.text = if (compactMobileGrid) {
+                        viewers.text = if (!isTv) {
                             formatted
                         } else {
                             context.resources.getQuantityString(R.plurals.viewers, count, formatted)
@@ -282,12 +283,8 @@ class StreamsAdapter(
                         }
                         if (text != null) {
                             uptime.visibility = View.VISIBLE
-                            // TV or compact multi-column mobile grid: short badge ("2 h 39") so badges never overlap
-                            uptime.text = if (isTv || compactMobileGrid) {
-                                com.github.andreyasadchy.xtra.ui.tv.TvUptime.format(context, item.createdAt) ?: text
-                            } else {
-                                context.getString(R.string.uptime, text)
-                            }
+                            // Short badge ("1 h 21" / "39 min") across TV and Mobile so thumbnails stay clean
+                            uptime.text = com.github.andreyasadchy.xtra.ui.tv.TvUptime.format(context, item.createdAt) ?: text
                         } else {
                             uptime.visibility = View.GONE
                         }
@@ -302,21 +299,34 @@ class StreamsAdapter(
                     if (langCode != null) {
                         languageBadge.visibility = View.VISIBLE
                         languageBadge.text = langCode
-                        val flagDrawable = StreamLanguageBadge.createFlagDrawable(context, langCode)
+                        val flagW = when {
+                            isTv -> 14f
+                            compactMobileGrid -> 10f
+                            else -> 12f
+                        }
+                        val flagH = when {
+                            isTv -> 10f
+                            compactMobileGrid -> 7f
+                            else -> 8.5f
+                        }
+                        val flagPadDp = when {
+                            isTv -> 5
+                            compactMobileGrid -> 3
+                            else -> 4
+                        }
+                        val flagDrawable = StreamLanguageBadge.createFlagDrawable(context, langCode, flagW, flagH)
                         languageBadge.compoundDrawablePadding = if (flagDrawable != null) {
-                            (5 * context.resources.displayMetrics.density).toInt()
+                            (flagPadDp * context.resources.displayMetrics.density).toInt()
                         } else 0
                         languageBadge.setCompoundDrawablesRelative(flagDrawable, null, null, null)
                     } else {
                         languageBadge.visibility = View.GONE
                         languageBadge.setCompoundDrawablesRelative(null, null, null, null)
                     }
-                    val maxMobileTags = when {
-                        isTv -> Int.MAX_VALUE
-                        mobileCols >= 3 -> 0
-                        mobileCols == 2 -> 2
-                        else -> 4
-                    }
+                    val screenWidthDp = context.resources.configuration.screenWidthDp.takeIf { it > 0 }
+                        ?: (context.resources.displayMetrics.widthPixels / context.resources.displayMetrics.density).toInt()
+                    val cardWidthDp = screenWidthDp / mobileCols.coerceAtLeast(1)
+                    val maxMobileTags = if (isTv) Int.MAX_VALUE else maxMobileTagsForCardWidthDp(cardWidthDp)
                     if (maxMobileTags > 0 && !item.tags.isNullOrEmpty() && context.prefs().getBoolean(C.UI_TAGS, true)) {
                         tagsLayout.removeAllViews()
                         tagsLayout.visibility = View.VISIBLE
@@ -381,13 +391,21 @@ class StreamsAdapter(
                             username = username,
                             gameName = gameName,
                             primaryBadges = listOf(viewers),
-                            secondaryBadges = listOf(mobileLiveBadge, uptime),
+                            secondaryBadges = listOf(mobileLiveBadge, uptime, languageBadge),
                         )
                     }
                 } else {
                     tvPlayingBadge?.visibility = View.GONE
                 }
             }
+        }
+    }
+
+    companion object {
+        internal fun maxMobileTagsForCardWidthDp(cardWidthDp: Int): Int = when {
+            cardWidthDp >= 260 -> 4
+            cardWidthDp >= 150 -> 2
+            else -> 0
         }
     }
 }

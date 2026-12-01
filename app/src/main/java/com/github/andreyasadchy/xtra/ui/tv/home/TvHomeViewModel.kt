@@ -259,7 +259,7 @@ class TvHomeViewModel(
                             loadPage(
                                 FollowedGamesDataSource(
                                     localGameFollowsRepository = localGameFollowsRepository,
-                                    gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true),
+                                    gqlHeaders = TwitchApiHelper.getGQLAccountHeaders(applicationContext),
                                     graphQLRepository = graphQLRepository,
                                     enableIntegrity = prefs.getBoolean(C.ENABLE_INTEGRITY, false),
                                     networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
@@ -296,7 +296,7 @@ class TvHomeViewModel(
         val networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP)
         val enableIntegrity = prefs.getBoolean(C.ENABLE_INTEGRITY, false)
         val gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext)
-        val gqlAccountHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true)
+        val gqlAccountHeaders = TwitchApiHelper.getGQLAccountHeaders(applicationContext)
         val helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext)
         refreshing.value = true
         val jobs = mutableListOf<Job>()
@@ -553,94 +553,17 @@ class TvHomeViewModel(
         enableIntegrity: Boolean,
         networkLibrary: String?,
     ): List<Stream> {
-        val seeds = buildList {
-            runCatching {
-                TvStats.detail(applicationContext, 30).streamers.forEach { if (it.key.isNotBlank()) add(it.key.lowercase()) }
-                TvStats.detail(applicationContext, null).streamers.forEach { if (it.key.isNotBlank()) add(it.key.lowercase()) }
-            }
-            TvFavorites.items.value.forEach { if (it.login.isNotBlank()) add(it.login.lowercase()) }
-            followedStreams.forEach { it.channelLogin?.takeIf { l -> l.isNotBlank() }?.let { l -> add(l.lowercase()) } }
-            if (isEmpty()) {
-                runCatching {
-                    localChannelFollowsRepository.getAll().forEach { local ->
-                        local.userLogin?.takeIf { l -> l.isNotBlank() }?.let { l -> add(l.lowercase()) }
-                    }
-                }
-            }
-        }.distinct().filterNot { com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.isChannelBlocked(null, it) }.take(2)
-        if (seeds.isEmpty()) return emptyList()
-
-        val followedLogins = followedStreams.mapNotNull { it.channelLogin?.lowercase() }.toSet()
-        val rawSuggestions = mutableListOf<Stream>()
-        for (seed in seeds) {
-            val page = loadPage(
-                ChannelSuggestionsDataSource(
-                    channelLogin = seed,
-                    gqlHeaders = gqlHeaders,
-                    graphQLRepository = graphQLRepository,
-                    enableIntegrity = enableIntegrity,
-                    networkLibrary = networkLibrary,
-                )
-            )
-            rawSuggestions += page
-        }
-        val deduped = LinkedHashMap<String, Stream>()
-        for (s in rawSuggestions) {
-            val login = s.channelLogin?.takeIf { it.isNotBlank() }?.lowercase() ?: continue
-            if (login in followedLogins) continue
-            if (com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.isChannelBlocked(s.channelId, login)) continue
-            if (login !in deduped) {
-                deduped[login] = s
-            }
-        }
-        if (deduped.isEmpty()) return emptyList()
-
-        // Enrich with live previewImageURL & createdAt in one batched GQL request (fallback to static-cdn preview URL)
-        val enrichedByLogin = mutableMapOf<String, Stream>()
-        runCatching {
-            graphQLRepository.loadQueryUsersStream(networkLibrary, gqlHeaders, logins = deduped.keys.take(30))
-                .data?.users?.forEach { user ->
-                    val login = user?.login ?: return@forEach
-                    val st = user.stream ?: return@forEach
-                    enrichedByLogin[login.lowercase()] = Stream(
-                        id = st.id,
-                        channelId = user.id,
-                        channelLogin = login,
-                        channelName = user.displayName ?: login,
-                        channelImageURL = user.profileImageURL?.toString(),
-                        gameId = st.game?.id,
-                        gameSlug = st.game?.slug,
-                        gameName = st.game?.displayName,
-                        title = st.broadcaster?.broadcastSettings?.title,
-                        thumbnailURL = st.previewImageURL?.toString(),
-                        createdAt = st.createdAt?.toString(),
-                        viewerCount = st.viewersCount,
-                        tags = st.freeformTags?.mapNotNull { it?.name },
-                        language = st.broadcaster?.broadcastSettings?.language,
-                    )
-                }
-        }
-        return com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.filterStreams(
-            deduped.map { (login, fallback) ->
-                enrichedByLogin[login] ?: Stream(
-                    id = fallback.id,
-                    channelId = fallback.channelId,
-                    channelLogin = fallback.channelLogin,
-                    channelName = fallback.channelName,
-                    channelImageURL = fallback.channelImageURL,
-                    gameId = fallback.gameId,
-                    gameSlug = fallback.gameSlug,
-                    gameName = fallback.gameName,
-                    title = fallback.title,
-                    thumbnailURL = fallback.thumbnailURL
-                        ?: "https://static-cdn.jtvnw.net/previews-ttv/live_user_${login}-{width}x{height}.jpg",
-                    createdAt = fallback.createdAt,
-                    viewerCount = fallback.viewerCount,
-                    tags = fallback.tags,
-                    language = fallback.language,
-                )
-            }
-        ).sortedByDescending { it.viewerCount ?: 0 }
+        return com.github.andreyasadchy.xtra.ui.tv.TvRecommendedStreams.load(
+            context = applicationContext,
+            graphQLRepository = graphQLRepository,
+            localChannelFollowsRepository = localChannelFollowsRepository,
+            followedStreams = followedStreams,
+            gqlHeaders = gqlHeaders,
+            enableIntegrity = enableIntegrity,
+            networkLibrary = networkLibrary,
+            maxSeeds = 6,
+            maxEnrich = 45,
+        )
     }
 
     private suspend fun loadFollowedTopClips(
@@ -720,15 +643,15 @@ class TvHomeViewModel(
                             channelId = user.id,
                             channelLogin = login,
                             channelName = user.displayName ?: login,
-                            channelImageURL = user.profileImageURL?.toString(),
+                            channelImageURL = user.profileImageURL,
                             gameId = st.game?.id,
                             gameSlug = st.game?.slug,
                             gameName = st.game?.displayName,
                             title = st.broadcaster?.broadcastSettings?.title,
-                            thumbnailURL = st.previewImageURL?.toString(),
+                            thumbnailURL = st.previewImageURL,
                             createdAt = st.createdAt?.toString(),
                             viewerCount = st.viewersCount,
-                            tags = st.freeformTags?.mapNotNull { it?.name },
+                            tags = st.freeformTags?.mapNotNull { it.name },
                             language = st.broadcaster?.broadcastSettings?.language,
                         )
                     }
@@ -770,7 +693,7 @@ class TvHomeViewModel(
         val prefs = applicationContext.prefs()
         val networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP)
         val headers = TwitchApiHelper.getGQLHeaders(applicationContext)
-        val accountHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true)
+        val accountHeaders = TwitchApiHelper.getGQLAccountHeaders(applicationContext)
         val unfollowedOnly = com.github.andreyasadchy.xtra.ui.tv.TvRecentChannels.filterMode(applicationContext) ==
             com.github.andreyasadchy.xtra.ui.tv.TvRecentChannels.FILTER_UNFOLLOWED
 
@@ -782,22 +705,22 @@ class TvHomeViewModel(
                 .data?.users?.forEach { user ->
                     val login = user?.login ?: return@forEach
                     val lower = login.lowercase()
-                    metaUpdates[lower] = Triple(user.id, user.displayName, user.profileImageURL?.toString())
+                    metaUpdates[lower] = Triple(user.id, user.displayName, user.profileImageURL)
                     val st = user.stream ?: return@forEach
                     liveByLogin[lower] = Stream(
                         id = st.id,
                         channelId = user.id,
                         channelLogin = login,
                         channelName = user.displayName ?: login,
-                        channelImageURL = user.profileImageURL?.toString(),
+                        channelImageURL = user.profileImageURL,
                         gameId = st.game?.id,
                         gameSlug = st.game?.slug,
                         gameName = st.game?.displayName,
                         title = st.broadcaster?.broadcastSettings?.title,
-                        thumbnailURL = st.previewImageURL?.toString(),
+                        thumbnailURL = st.previewImageURL,
                         createdAt = st.createdAt?.toString(),
                         viewerCount = st.viewersCount,
-                        tags = st.freeformTags?.mapNotNull { it?.name },
+                        tags = st.freeformTags?.mapNotNull { it.name },
                         language = st.broadcaster?.broadcastSettings?.language,
                     )
                 }
@@ -852,7 +775,7 @@ class TvHomeViewModel(
         return FollowedStreamsDataSource(
             userId = applicationContext.tokenPrefs().getString(C.USER_ID, null),
             localChannelFollowsRepository = localChannelFollowsRepository,
-            gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true),
+            gqlHeaders = TwitchApiHelper.getGQLAccountHeaders(applicationContext),
             graphQLRepository = graphQLRepository,
             helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext),
             helixRepository = helixRepository,

@@ -271,6 +271,22 @@
                 </androidx.constraintlayout.widget.ConstraintLayout>
 
                 <TextView
+                    android:id="@+id/offlineTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginEnd="16dp"
+                    android:ellipsize="end"
+                    android:gravity="center_horizontal"
+                    android:maxLines="2"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:visibility="gone"
+                    tools:text="Stream title while offline"
+                    tools:visibility="visible" />
+
+                <TextView
                     android:id="@+id/lastBroadcast"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -281,26 +297,63 @@
                     tools:text="Last broadcast %s"
                     tools:visibility="visible" />
 
-                <TextView
-                    android:id="@+id/watchLive"
+                <LinearLayout
+                    android:id="@+id/mobileActionRow"
                     android:layout_width="wrap_content"
-                    android:layout_height="42dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:layout_marginBottom="10dp"
-                    android:background="@drawable/mobile_channel_watch_btn_bg"
-                    android:drawablePadding="8dp"
-                    android:gravity="center"
-                    android:paddingStart="22dp"
-                    android:paddingEnd="24dp"
-                    android:text="@string/open_player"
-                    android:textAllCaps="false"
-                    android:textAppearance="?attr/textAppearanceLabelLarge"
-                    android:textColor="?attr/colorOnPrimary"
-                    android:textSize="14.5sp"
-                    android:textStyle="bold"
-                    app:drawableStartCompat="@drawable/tv_ic_play"
-                    app:drawableTint="?attr/colorOnPrimary"
-                    tools:viewBindingType="TextView" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/watchLive"
+                        android:layout_width="wrap_content"
+                        android:layout_height="42dp"
+                        android:layout_marginEnd="10dp"
+                        android:background="@drawable/mobile_channel_watch_btn_bg"
+                        android:drawablePadding="8dp"
+                        android:gravity="center"
+                        android:paddingStart="22dp"
+                        android:paddingEnd="24dp"
+                        android:text="@string/open_player"
+                        android:textAllCaps="false"
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:textColor="?attr/colorOnPrimary"
+                        android:textSize="14.5sp"
+                        android:textStyle="bold"
+                        app:drawableStartCompat="@drawable/tv_ic_play"
+                        app:drawableTint="?attr/colorOnPrimary"
+                        tools:viewBindingType="TextView" />
+
+                    <ImageButton
+                        android:id="@+id/mobileFollowBtn"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="@drawable/mobile_channel_icon_btn_bg"
+                        android:contentDescription="@string/follow"
+                        android:padding="10dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/baseline_favorite_border_black_24"
+                        android:visibility="gone"
+                        app:tint="@android:color/white"
+                        tools:visibility="visible" />
+
+                    <ImageButton
+                        android:id="@+id/mobileNotifBtn"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/mobile_channel_icon_btn_bg"
+                        android:contentDescription="@string/enable_notifications"
+                        android:padding="10dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/baseline_notifications_none_black_24"
+                        android:visibility="gone"
+                        app:tint="@android:color/white"
+                        tools:visibility="visible" />
+
+                </LinearLayout>
 
             </LinearLayout>
 

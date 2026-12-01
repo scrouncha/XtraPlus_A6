@@ -240,11 +240,6 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         return playbackService?.type == BasePlaybackService.STREAM || (playbackService == null && arguments?.getBoolean(KEY_STREAM) == true)
     }
 
-    /** A VOD (classic or live-rewind DVR): from the service, or from the screen arguments before its service connects. */
-    private fun isVodScreen(): Boolean {
-        return playbackService?.type == BasePlaybackService.VIDEO || (playbackService == null && arguments?.getBoolean(KEY_VIDEO) == true)
-    }
-
     /** Live-rewind DVR VOD opened by rewinding a live broadcast timeline (never a classic standalone VOD). */
     private fun isDvrScreen(): Boolean {
         return getTvDvrStream() != null || (playbackService == null && arguments?.getBoolean(KEY_DVR) == true)
@@ -1111,7 +1106,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     playbackService?.channelLogin,
                     requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0,
                     requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
+                    TwitchApiHelper.getGQLAccountHeaders(requireContext()),
                     TwitchApiHelper.getHelixHeaders(requireContext()),
                 )
                 when (playbackService?.type) {
@@ -1288,7 +1283,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 }
                 if (playbackService?.type == BasePlaybackService.STREAM) {
                     if (!requireContext().tokenPrefs().getString(C.USERNAME, null).isNullOrBlank() &&
-                        (!TwitchApiHelper.getGQLHeaders(requireContext(), true)[C.HEADER_TOKEN].isNullOrBlank() ||
+                        (!TwitchApiHelper.getGQLAccountHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank() ||
                                 !TwitchApiHelper.getHelixHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank())
                     ) {
                         if (requireContext().prefs().getBoolean(C.PLAYER_CHAT_BAR_TOGGLE, false) && !requireContext().prefs().getBoolean(C.CHAT_DISABLE, false) && !isTv) {
@@ -1439,13 +1434,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                             restartPlayer()
                         }
                     }
-                    if (!isTv && requireContext().prefs().getBoolean(C.PLAYER_SEEK_LIVE, false)) {
-                        seekLive.visibility = View.VISIBLE
-                        seekLive.setOnClickListener {
-                            showController(force = true)
-                            seekToLivePosition()
-                        }
-                    }
+                    seekLive.visibility = View.GONE
+                    updateLiveLatencyPill(showDirectButton = false)
                     if (requireContext().prefs().getBoolean(C.PLAYER_VIEWER_LIST, false)) {
                         viewersLayout.setOnClickListener {
                             showController(force = true)
@@ -1644,8 +1634,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                                                 playbackService?.channelId,
                                                 setting,
                                                 requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                                                TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                                                requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false),
+                                                TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                                                TwitchApiHelper.shouldUseIntegrityForAccountMutation(requireContext()),
                                             )
                                         }
                                         .show()
@@ -1660,8 +1650,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                                         !requireContext().prefs().getBoolean(C.UI_ACTIVATE_NOTIFICATIONS_WHEN_FOLLOWING, true),
                                         playbackService?.createdAt,
                                         requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                                        TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                                        requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false),
+                                        TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                                        TwitchApiHelper.shouldUseIntegrityForAccountMutation(requireContext()),
                                     )
                                 }
                             }
@@ -2683,14 +2673,206 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     }
 
     private fun styleTvGoLiveButton(button: android.widget.TextView) {
+        if (button.tag == "direct") return
+        button.tag = "direct"
         val density = resources.displayMetrics.density
+        val dotSize = ((if (isTv) 8 else 6) * density).toInt()
         val dot = requireContext().getDrawable(R.drawable.baseline_circle_24)?.mutate()?.apply {
             setTint(requireContext().getColor(R.color.liveStreamRed))
-            val size = (8 * density).toInt()
-            setBounds(0, 0, size, size)
+            setBounds(0, 0, dotSize, dotSize)
         }
+        button.setBackgroundResource(if (isTv) R.drawable.tv_go_live_pill_background else R.drawable.mobile_live_pill_bg)
+        button.setText(R.string.tv_live)
+        button.contentDescription = getString(R.string.tv_go_to_live)
         button.setCompoundDrawablesRelative(dot, null, null, null)
-        button.compoundDrawablePadding = (6 * density).toInt()
+        button.compoundDrawablePadding = ((if (isTv) 6 else 4) * density).toInt()
+    }
+
+    private fun formatLiveLatencyLabel(latencyMs: Long): String {
+        val clampedMs = latencyMs.coerceAtLeast(0L)
+        if (clampedMs >= 60_000L) {
+            val totalSec = clampedMs / 1000L
+            return String.format(java.util.Locale.getDefault(), "%dm %02ds", totalSec / 60L, totalSec % 60L)
+        }
+        return String.format(java.util.Locale.getDefault(), "%.1f s", clampedMs / 1000.0)
+    }
+
+    private fun styleLiveLatencyPill(
+        button: android.widget.TextView,
+        latencyMs: Long,
+        isVodAdblock: Boolean
+    ) {
+        val ctx = context ?: return
+        val isLagging = if (isVodAdblock) latencyMs >= 32_000L else latencyMs >= 8_000L
+        val visualKey = when {
+            isLagging -> "latency_lag"
+            isVodAdblock -> "latency_vod"
+            else -> "latency_live"
+        }
+        if (button.tag != visualKey) {
+            button.tag = visualKey
+            val density = resources.displayMetrics.density
+            val bgRes = when (visualKey) {
+                "latency_lag" -> if (isTv) R.drawable.tv_latency_pill_lag_background else R.drawable.mobile_latency_pill_lag_bg
+                "latency_vod" -> if (isTv) R.drawable.tv_latency_pill_vod_background else R.drawable.mobile_latency_pill_vod_bg
+                else -> if (isTv) R.drawable.tv_latency_pill_background else R.drawable.mobile_latency_pill_bg
+            }
+            val dotColor = when (visualKey) {
+                "latency_lag" -> 0xFFF59E0B.toInt()
+                "latency_vod" -> 0xFFA855F7.toInt()
+                else -> 0xFF22C55E.toInt()
+            }
+            val dotSize = ((if (isTv) 7 else 6) * density).toInt()
+            val dot = androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.baseline_circle_24)?.mutate()?.apply {
+                setTint(dotColor)
+                setBounds(0, 0, dotSize, dotSize)
+            }
+            val endSize = ((if (isTv) 13 else 11) * density).toInt()
+            val endIcon = androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.ic_sync_live_edge)?.mutate()?.apply {
+                if (isTv) {
+                    androidx.core.graphics.drawable.DrawableCompat.setTintList(
+                        this,
+                        androidx.core.content.ContextCompat.getColorStateList(ctx, R.color.tv_pill_text)
+                    )
+                } else {
+                    setTint(0xD9FFFFFF.toInt())
+                }
+                setBounds(0, 0, endSize, endSize)
+            }
+            button.setBackgroundResource(bgRes)
+            button.setCompoundDrawablesRelative(dot, null, endIcon, null)
+            button.compoundDrawablePadding = ((if (isTv) 6 else 4) * density).toInt()
+            button.contentDescription = getString(R.string.seek_to_live)
+        }
+        val formatted = formatLiveLatencyLabel(latencyMs)
+        if (button.text?.toString() != formatted) {
+            button.text = formatted
+        }
+    }
+
+    /**
+     * Syncs a live stream (or VOD Adblock) back as close to the live edge as possible.
+     * Refuses to interrupt active ad breaks / Swap / Swap+ transitions and notifies the user via toast.
+     */
+    protected fun syncLiveFromUserAction(showFeedback: Boolean = true) {
+        val ctx = context ?: return
+        val exoService = playbackService as? ExoPlayerService
+        if (exoService != null) {
+            when (exoService.syncToClosestLiveEdge()) {
+                ExoPlayerService.LiveSyncOutcome.BLOCKED_BY_AD -> {
+                    if (showFeedback) {
+                        com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(
+                            ctx,
+                            R.string.sync_to_live_ad_unavailable,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    return
+                }
+                ExoPlayerService.LiveSyncOutcome.ALREADY_AT_EDGE -> {
+                    if (isTvLiveTimeline()) {
+                        updateTvLiveTimeline()
+                    } else {
+                        updateLiveLatencyPill(showDirectButton = false)
+                    }
+                    if (showFeedback) {
+                        com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(
+                            ctx,
+                            R.string.already_at_live_edge,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    return
+                }
+                ExoPlayerService.LiveSyncOutcome.SYNCED -> {
+                    if (isTvLiveTimeline()) {
+                        updateTvLiveTimeline()
+                    } else {
+                        updateLiveLatencyPill(showDirectButton = false)
+                    }
+                    if (showFeedback) {
+                        com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(
+                            ctx,
+                            R.string.synced_to_live,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    return
+                }
+            }
+        }
+        seekToLivePosition()
+        if (isTvLiveTimeline()) {
+            updateTvLiveTimeline()
+        } else {
+            updateLiveLatencyPill(showDirectButton = false)
+        }
+        if (showFeedback) {
+            com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(
+                ctx,
+                R.string.synced_to_live,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    /**
+     * Single source of truth for the tvGoLive pill across TV and Mobile:
+     * - DVR VOD or time-shifted live -> red ● DIRECT button (no duplicate with latency pill)
+     * - Live / VOD Adblock edge with PLAYER_SEEK_LIVE enabled -> clickable Style B latency pill (• 2,4 s ⏭)
+     * - Otherwise hidden cleanly (restoring TV focus if needed).
+     */
+    protected fun updateLiveLatencyPill(showDirectButton: Boolean) {
+        if (_binding == null) return
+        val ctx = context ?: return
+        with(binding.playerControls) {
+            val button = tvGoLive
+            val dvrStream = getTvDvrStream()
+            if (dvrStream != null) {
+                styleTvGoLiveButton(button)
+                button.visibility = View.VISIBLE
+                button.setOnClickListener {
+                    if (isTv) hideTooltip()
+                    (activity as? MainActivity)?.startStream(dvrStream)
+                }
+                return
+            }
+            if (showDirectButton) {
+                styleTvGoLiveButton(button)
+                button.visibility = View.VISIBLE
+                button.setOnClickListener {
+                    if (isTv) hideTooltip()
+                    syncLiveFromUserAction(showFeedback = true)
+                    if (isTv) showController() else showController(force = true)
+                }
+                return
+            }
+            val exoService = playbackService as? ExoPlayerService
+            val latencyMs = if (
+                exoService != null &&
+                exoService.type == BasePlaybackService.STREAM &&
+                ctx.prefs().getBoolean(C.PLAYER_SEEK_LIVE, false)
+            ) {
+                exoService.getLiveLatencyMs()
+            } else {
+                null
+            }
+            if (exoService != null && latencyMs != null) {
+                styleLiveLatencyPill(button, latencyMs, exoService.experimentalVodActive)
+                button.visibility = View.VISIBLE
+                button.setOnClickListener {
+                    if (isTv) hideTooltip()
+                    syncLiveFromUserAction(showFeedback = true)
+                    if (isTv) showController() else showController(force = true)
+                }
+            } else {
+                val hadButtonFocus = isTv && button.hasFocus()
+                button.visibility = View.GONE
+                if (hadButtonFocus && !(playPause.isVisible && playPause.requestFocus())) {
+                    focusAfterHiddenControl()
+                }
+            }
+        }
     }
 
     /** VOD of a live stream opened from its timeline, the end of its timeline goes back to the live. */
@@ -2831,6 +3013,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     progressBar.visibility = View.GONE
                     position.visibility = View.GONE
                     duration.visibility = View.GONE
+                    updateLiveLatencyPill(showDirectButton = false)
                     return
                 }
                 val displayEdge = exoService?.getExperimentalDisplayEdgeMs()?.takeIf { it > 0L } ?: vodEdge
@@ -2865,24 +3048,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 position.text = if (atAdFreeEdge) getString(R.string.tv_live) else DateUtils.formatElapsedTime(currentPos / 1000)
                 duration.text = DateUtils.formatElapsedTime(displayEdge / 1000)
                 syncUptimeBadgeElapsedMs(displayEdge)
-                tvGoLive?.let { button ->
-                    if (!atAdFreeEdge) {
-                        styleTvGoLiveButton(button)
-                        button.visibility = View.VISIBLE
-                        button.setOnClickListener {
-                            hideTooltip()
-                            seekToLivePosition()
-                            updateTvLiveTimeline()
-                            showController()
-                        }
-                    } else if (getTvDvrStream() == null) {
-                        val hadButtonFocus = button.hasFocus()
-                        button.visibility = View.GONE
-                        if (hadButtonFocus && !(playPause.isVisible && playPause.requestFocus())) {
-                            focusAfterHiddenControl()
-                        }
-                    }
-                }
+                updateLiveLatencyPill(showDirectButton = !atAdFreeEdge)
                 return
             }
             if (chatFragment?.isHybridReplayActive() == true) {
@@ -2895,6 +3061,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 progressBar.visibility = View.GONE
                 position.visibility = View.GONE
                 duration.visibility = View.GONE
+                updateLiveLatencyPill(showDirectButton = false)
                 return
             }
             progressBar.visibility = View.VISIBLE
@@ -2921,37 +3088,12 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 progressBar.setPosition(target)
                 progressBar.setBufferedPosition(uptime)
                 position.text = if (!showTimeShiftUi) getString(R.string.tv_live) else DateUtils.formatElapsedTime(target / 1000)
-                tvGoLive?.let { button ->
-                    if (showTimeShiftUi) {
-                        styleTvGoLiveButton(button)
-                        button.visibility = View.VISIBLE
-                        button.setOnClickListener {
-                            hideTooltip()
-                            seekToLivePosition()
-                            updateTvLiveTimeline()
-                            showController()
-                        }
-                    } else if (getTvDvrStream() == null) {
-                        val hadButtonFocus = button.hasFocus()
-                        button.visibility = View.GONE
-                        if (hadButtonFocus && !(playPause.isVisible && playPause.requestFocus())) {
-                            focusAfterHiddenControl()
-                        }
-                    }
-                }
+                updateLiveLatencyPill(showDirectButton = showTimeShiftUi)
             } else {
                 progressBar.setPosition(uptime)
                 progressBar.setBufferedPosition(uptime)
                 position.text = getString(R.string.tv_live)
-                tvGoLive?.let { button ->
-                    if (getTvDvrStream() == null) {
-                        val hadButtonFocus = button.hasFocus()
-                        button.visibility = View.GONE
-                        if (hadButtonFocus && !(playPause.isVisible && playPause.requestFocus())) {
-                            focusAfterHiddenControl()
-                        }
-                    }
-                }
+                updateLiveLatencyPill(showDirectButton = false)
             }
             duration.text = DateUtils.formatElapsedTime(uptime / 1000)
             syncUptimeBadgeElapsedMs(uptime)
@@ -3399,7 +3541,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         val video = try {
             (requireContext().applicationContext as com.github.andreyasadchy.xtra.XtraApp).xtraModule.graphQLRepository.loadQueryUserVideos(
                 requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                TwitchApiHelper.getGQLHeaders(requireContext(), true),
+                TwitchApiHelper.getGQLAccountHeaders(requireContext()),
                 null,
                 login,
                 com.github.andreyasadchy.xtra.graphql.type.VideoSort.TIME,
@@ -5902,6 +6044,11 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     }
                 }
             }
+            Keys.ACTION_CHAT_QR -> {
+                if (!requireContext().prefs().getBoolean(C.CHAT_DISABLE, false) && playbackService?.type != BasePlaybackService.OFFLINE_VIDEO) {
+                    openTvChatQrPanel(alignEnd = true)
+                }
+            }
             Keys.ACTION_STREAM_SWITCHER -> (activity as? MainActivity)?.showStreamSwitcher()
             Keys.ACTION_GO_LIVE -> {
                 getTvDvrStream()?.let { stream ->
@@ -5909,8 +6056,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     return true
                 }
                 if (playbackService?.type == BasePlaybackService.STREAM) {
-                    seekToLivePosition()
-                    updateTvLiveTimeline()
+                    syncLiveFromUserAction(showFeedback = true)
                 }
             }
             Keys.ACTION_PLAY_PAUSE -> playPause()
@@ -6272,7 +6418,12 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         binding.root.viewTreeObserver.addOnGlobalFocusChangeListener(hudFocusListener)
         // loading circle in the color of accent
         if (com.github.andreyasadchy.xtra.ui.tv.TvAccent.current != null) {
-            (binding.bufferingIndicator as? android.widget.ProgressBar)?.indeterminateTintList = com.github.andreyasadchy.xtra.ui.tv.TvAccent.colorList
+            val indicator = binding.bufferingIndicator
+            if (indicator is com.google.android.material.progressindicator.BaseProgressIndicator<*>) {
+                indicator.setIndicatorColor(com.github.andreyasadchy.xtra.ui.tv.TvAccent.color)
+            } else {
+                (indicator as? android.widget.ProgressBar)?.indeterminateTintList = com.github.andreyasadchy.xtra.ui.tv.TvAccent.colorList
+            }
         }
         // the dimming of the streams, as it is now and when it changes
         com.github.andreyasadchy.xtra.ui.tv.TvDim.removeListener(tvDimListener)
@@ -6322,21 +6473,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             }
             // the TV buttons can be hidden in the settings (player buttons)
             val prefs = requireContext().prefs()
-            tvGoLive?.let { button ->
-                val dvrStream = getTvDvrStream()
-                if (dvrStream != null) {
-                    styleTvGoLiveButton(button)
-                    button.visibility = View.VISIBLE
-                    button.setOnClickListener {
-                        hideTooltip()
-                        (activity as? MainActivity)?.startStream(dvrStream)
-                    }
-                } else if (!isExperimentalVodActive()) {
-                    button.visibility = View.GONE
-                }
-            }
-            statsForNerds?.visibility = if (prefs.getBoolean(C.TV_BUTTON_STATS, true)) View.VISIBLE else View.GONE
-            statsForNerds?.setOnClickListener {
+            updateLiveLatencyPill(showDirectButton = false)
+            statsForNerds.visibility = if (prefs.getBoolean(C.TV_BUTTON_STATS, true)) View.VISIBLE else View.GONE
+            statsForNerds.setOnClickListener {
                 showController(force = true)
                 toggleStatsForNerds()
             }
@@ -6400,7 +6539,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 }
             }
             // adblock & custom proxies: OK (short or long) opens the unified Ad blocker & Proxies panel
-            tvProxy?.let { button ->
+            tvProxy.let { button ->
                 if (playbackService?.type == BasePlaybackService.STREAM && prefs.getBoolean(C.TV_BUTTON_PROXY, true)) {
                     button.visibility = View.VISIBLE
                     updateTvProxyIcon()
@@ -6422,13 +6561,13 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 showController(force = true)
                 showTvPipPanel()
             }
-            tvPollsPredictions?.setOnClickListener {
+            tvPollsPredictions.setOnClickListener {
                 showController(force = true)
                 showTvPollsPredictionsPanel()
             }
             ensurePlayerLiveEventsLoaded()
             syncTvPollsPredictionsButton()
-            val isLoggedIn = !TwitchApiHelper.getGQLHeaders(requireContext(), true)[C.HEADER_TOKEN].isNullOrBlank() ||
+            val isLoggedIn = !TwitchApiHelper.getGQLAccountHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank() ||
                     !TwitchApiHelper.getHelixHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank()
             if (playbackService?.type == BasePlaybackService.STREAM && isLoggedIn && !prefs.getBoolean(C.CHAT_DISABLE, false) && prefs.getBoolean(C.TV_BUTTON_CHAT_MESSAGE, true)) {
                 chatMessage?.visibility = View.VISIBLE
@@ -6445,24 +6584,24 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             if ((playbackService?.type == BasePlaybackService.STREAM || playbackService?.type == BasePlaybackService.VIDEO) &&
                 isLoggedIn && prefs.getBoolean(C.TV_BUTTON_POINTS, true)
             ) {
-                tvPoints?.visibility = View.VISIBLE
-                tvPoints?.setOnClickListener {
+                tvPoints.visibility = View.VISIBLE
+                tvPoints.setOnClickListener {
                     showController(force = true)
                     showTvRewardsPanel()
                 }
             } else {
-                tvPoints?.visibility = View.GONE
+                tvPoints.visibility = View.GONE
             }
             if ((playbackService?.type == BasePlaybackService.STREAM || playbackService?.type == BasePlaybackService.VIDEO) &&
                 prefs.getBoolean(C.TV_BUTTON_CLIP, false)
             ) {
-                tvClip?.visibility = View.VISIBLE
-                tvClip?.setOnClickListener {
+                tvClip.visibility = View.VISIBLE
+                tvClip.setOnClickListener {
                     showController(force = true)
                     triggerTvCreateClip()
                 }
             } else {
-                tvClip?.visibility = View.GONE
+                tvClip.visibility = View.GONE
             }
             // player clock (#61): hidden, with controls only, or always shown on stream
             updateTvClockVisibility()
@@ -7061,7 +7200,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     }
 
     private var tvTopRightStack: LinearLayout? = null
-    private var tvAdblockView: TextView? = null
+    private var tvAdblockView: AdblockBadge? = null
     private var tvPredictionView: TextView? = null
     private var tvPredictionCurrent: com.github.andreyasadchy.xtra.model.chat.Prediction? = null
     private var tvPredictionSeconds: Int? = null
@@ -7113,7 +7252,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         if (!tvOledProtectionActive) {
             tvOledProtectionActive = true
             tvOledLastShiftElapsed = now
-            b.tvAlwaysClock?.let { clock ->
+            b.tvAlwaysClock.let { clock ->
                 if (clock.isVisible) {
                     clock.animate().alpha(minOf(clock.alpha, 0.38f)).setDuration(800L).start()
                 }
@@ -7130,7 +7269,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             val density = resources.displayMetrics.density
             val dx = ox * density
             val dy = oy * density
-            b.tvAlwaysClock?.apply {
+            b.tvAlwaysClock.apply {
                 translationX = dx
                 translationY = dy
             }
@@ -7151,7 +7290,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         }
         tvOledProtectionActive = false
         val b = _binding ?: return
-        b.tvAlwaysClock?.let { clock ->
+        b.tvAlwaysClock.let { clock ->
             clock.animate().cancel()
             clock.translationX = 0f
             clock.translationY = 0f
@@ -7173,29 +7312,18 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     private fun setupMobileExtraControls() {
         val ctx = context ?: return
         val prefs = ctx.prefs()
-        val isLoggedIn = !TwitchApiHelper.getGQLHeaders(ctx, true)[C.HEADER_TOKEN].isNullOrBlank() ||
+        val isLoggedIn = !TwitchApiHelper.getGQLAccountHeaders(ctx)[C.HEADER_TOKEN].isNullOrBlank() ||
             !TwitchApiHelper.getHelixHeaders(ctx)[C.HEADER_TOKEN].isNullOrBlank()
         with(binding.playerControls) {
-            tvGoLive?.let { button ->
-                val dvrStream = getTvDvrStream()
-                if (dvrStream != null) {
-                    styleTvGoLiveButton(button)
-                    button.visibility = View.VISIBLE
-                    button.setOnClickListener {
-                        (activity as? MainActivity)?.startStream(dvrStream)
-                    }
-                } else if (!isExperimentalVodActive()) {
-                    button.visibility = View.GONE
-                }
-            }
-            statsForNerds?.let { btn ->
+            updateLiveLatencyPill(showDirectButton = false)
+            statsForNerds.let { btn ->
                 btn.visibility = if (prefs.getBoolean(C.TV_BUTTON_STATS, true)) View.VISIBLE else View.GONE
                 btn.setOnClickListener {
                     showController(force = true)
                     toggleStatsForNerds()
                 }
             }
-            tvProxy?.let { btn ->
+            tvProxy.let { btn ->
                 if (playbackService?.type == BasePlaybackService.STREAM && prefs.getBoolean(C.TV_BUTTON_PROXY, true)) {
                     btn.visibility = View.VISIBLE
                     updateTvProxyIcon()
@@ -7207,7 +7335,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     showTvProxyPanel()
                 }
             }
-            tvPoints?.let { btn ->
+            tvPoints.let { btn ->
                 if ((playbackService?.type == BasePlaybackService.STREAM || playbackService?.type == BasePlaybackService.VIDEO) &&
                     isLoggedIn && prefs.getBoolean(C.TV_BUTTON_POINTS, true)
                 ) {
@@ -7220,7 +7348,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     btn.visibility = View.GONE
                 }
             }
-            tvClip?.let { btn ->
+            tvClip.let { btn ->
                 if ((playbackService?.type == BasePlaybackService.STREAM || playbackService?.type == BasePlaybackService.VIDEO) &&
                     prefs.getBoolean(C.TV_BUTTON_CLIP, false)
                 ) {
@@ -7233,7 +7361,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     btn.visibility = View.GONE
                 }
             }
-            tvPollsPredictions?.setOnClickListener {
+            tvPollsPredictions.setOnClickListener {
                 showController(force = true)
                 showTvPollsPredictionsPanel()
             }
@@ -7259,7 +7387,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 }
                 updateTvOledProtection()
                 if (binding.playerControls.root.isVisible) {
-                    binding.playerControls.tvQualityInfo?.let { info ->
+                    binding.playerControls.tvQualityInfo.let { info ->
                         val label = getCurrentQualityLabel()
                         if (info.text?.toString() != label) {
                             info.text = label
@@ -7269,7 +7397,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 }
             } else if (binding.playerControls.root.isVisible) {
                 val prefs = requireContext().prefs()
-                binding.playerControls.tvQualityInfo?.let { info ->
+                binding.playerControls.tvQualityInfo.let { info ->
                     val showQuality = prefs.getBoolean(C.MOBILE_HUD_SHOW_QUALITY, true)
                     val label = if (showQuality) getCurrentQualityLabel() else null
                     if (info.text?.toString() != label) {
@@ -7408,7 +7536,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         val app = ctx as? com.github.andreyasadchy.xtra.XtraApp ?: return
         tvLiveEventsLookupJob = viewLifecycleOwner.lifecycleScope.launch {
             val netLib = ctx.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
-            val headers = TwitchApiHelper.getGQLHeaders(ctx, true)
+            val headers = TwitchApiHelper.getGQLAccountHeaders(ctx)
             val loaded = app.xtraModule.graphQLRepository.loadActivePollAndPrediction(netLib, headers, clogin)
             if (tvLiveEventsLookupKey != key) return@launch
             if (loaded.poll != null && tvActivePoll.value == null) {
@@ -7837,31 +7965,222 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         }
     }
 
-    /** The box of the ad blocker, with a thin bar at its bottom: how far the ad break is (estimated), when it is known. */
-    private class AdblockBadge(context: android.content.Context) : TextView(context) {
-        private var progress: Float? = null
+    /**
+     * Compact frosted ad-blocker badge with a segmented progress bar at the bottom (1 segment per ad in the pod,
+     * or a single continuous bar for a single ad / "Back to live…").
+     * - TV (Style A): shield + roll title on left, countdown on right, subtle player/resolution line under it.
+     * - Mobile (Style B1): ultra-compact micro-capsule with shield + countdown (or short status) + segmented bar.
+     */
+    private class AdblockBadge(
+        context: android.content.Context,
+        private val tvMode: Boolean,
+    ) : LinearLayout(context) {
         private val density = context.resources.displayMetrics.density
-        private val track = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF }
-        private val bar = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private var progress: Float? = null
+        private var adPosition: Int = 0
+        private var adCount: Int = 0
+        private var accentColor: Int = com.github.andreyasadchy.xtra.ui.tv.TvAccent.color
 
-        fun setProgress(value: Float?) {
-            if (value != progress) {
-                progress = value
+        private val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x9E0D0F16.toInt()
+            style = android.graphics.Paint.Style.FILL
+        }
+        private val borderPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x26FFFFFF
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 1f * density
+        }
+        private val trackPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x33FFFFFF
+        }
+        private val barPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val rect = android.graphics.RectF()
+
+        private val shieldView: ImageView
+        private val titleView: TextView
+        private val timerView: TextView
+        private val sourceView: TextView
+
+        init {
+            orientation = VERTICAL
+            setWillNotDraw(false)
+            minimumWidth = ((if (tvMode) 138 else 68) * density).toInt()
+
+            val topRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val iconSize = ((if (tvMode) 13 else 11) * density).toInt()
+            shieldView = ImageView(context).apply {
+                setImageResource(R.drawable.tv_ic_shield)
+                layoutParams = LayoutParams(iconSize, iconSize).apply {
+                    marginEnd = ((if (tvMode) 6 else 5) * density).toInt()
+                }
+            }
+            titleView = TextView(context).apply {
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = if (tvMode) 12f else 10.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                includeFontPadding = false
+                layoutParams = LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            timerView = TextView(context).apply {
+                setTextColor(0xF5FFFFFF.toInt())
+                textSize = if (tvMode) 12f else 11f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                maxLines = 1
+                includeFontPadding = false
+                layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = ((if (tvMode) 10 else 4) * density).toInt()
+                }
+            }
+            topRow.addView(shieldView)
+            topRow.addView(titleView)
+            topRow.addView(timerView)
+            addView(topRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+            sourceView = TextView(context).apply {
+                setTextColor(0xA6FFFFFF.toInt())
+                textSize = 10.5f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                includeFontPadding = false
+                visibility = View.GONE
+                layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = (2.5f * density).toInt()
+                }
+            }
+            addView(sourceView)
+        }
+
+        fun bind(info: ExoPlayerService.AdblockInfo, accent: Int) {
+            if (accentColor != accent) {
+                accentColor = accent
+                shieldView.setColorFilter(accent)
+                invalidate()
+            } else if (shieldView.colorFilter == null) {
+                shieldView.setColorFilter(accent)
+            }
+
+            val hasBar = info.progress != null || info.adCount > 1
+            val padH = ((if (tvMode) 10 else 8) * density).toInt()
+            val padTop = ((if (tvMode) 6.5f else 5f) * density).toInt()
+            val padBottom = ((if (hasBar) (if (tvMode) 11f else 9f) else (if (tvMode) 6.5f else 5f)) * density).toInt()
+            if (paddingLeft != padH || paddingTop != padTop || paddingRight != padH || paddingBottom != padBottom) {
+                setPadding(padH, padTop, padH, padBottom)
+            }
+
+            val timerText = info.remainingSeconds?.let { "$it s" }
+            if (tvMode) {
+                titleView.visibility = View.VISIBLE
+                if (titleView.text?.toString() != info.title) {
+                    titleView.text = info.title
+                }
+                if (timerText != null) {
+                    timerView.visibility = View.VISIBLE
+                    if (timerView.text?.toString() != timerText) {
+                        timerView.text = timerText
+                    }
+                } else {
+                    timerView.visibility = View.GONE
+                }
+                val src = info.source?.takeIf { it.isNotBlank() }
+                if (src != null) {
+                    sourceView.visibility = View.VISIBLE
+                    if (sourceView.text?.toString() != src) {
+                        sourceView.text = src
+                    }
+                } else {
+                    sourceView.visibility = View.GONE
+                }
+            } else {
+                // Mobile B1: ultra-compact micro-capsule — shield + countdown (or short label when no countdown)
+                sourceView.visibility = View.GONE
+                if (timerText != null) {
+                    titleView.visibility = View.GONE
+                    timerView.visibility = View.VISIBLE
+                    timerView.gravity = Gravity.END
+                    (timerView.layoutParams as? LayoutParams)?.let { lp ->
+                        if (lp.width != 0 || lp.weight != 1f) {
+                            lp.width = 0
+                            lp.weight = 1f
+                            timerView.layoutParams = lp
+                        }
+                    }
+                    if (timerView.text?.toString() != timerText) {
+                        timerView.text = timerText
+                    }
+                } else {
+                    timerView.visibility = View.GONE
+                    titleView.visibility = View.VISIBLE
+                    if (titleView.text?.toString() != info.title) {
+                        titleView.text = info.title
+                    }
+                }
+            }
+
+            val barChanged = progress != info.progress || adPosition != info.adPosition || adCount != info.adCount
+            if (barChanged) {
+                progress = info.progress
+                adPosition = info.adPosition
+                adCount = info.adCount
                 invalidate()
             }
         }
 
         override fun onDraw(canvas: android.graphics.Canvas) {
+            val radius = (if (tvMode) 10f else 8f) * density
+            val inset = 0.5f * density
+            rect.set(inset, inset, width - inset, height - inset)
+            canvas.drawRoundRect(rect, radius, radius, bgPaint)
+            canvas.drawRoundRect(rect, radius, radius, borderPaint)
+
             super.onDraw(canvas)
-            val value = progress ?: return
+
+            val value = progress
+            val segments = adCount.coerceIn(0, 12)
+            if (value == null && segments <= 1) return
+
             val left = paddingLeft.toFloat()
             val right = (width - paddingRight).toFloat()
-            val bottom = height - 3 * density
-            val top = bottom - 2.5f * density
-            val radius = 1.25f * density
-            canvas.drawRoundRect(left, top, right, bottom, radius, radius, track)
-            bar.color = com.github.andreyasadchy.xtra.ui.tv.TvAccent.color
-            canvas.drawRoundRect(left, top, left + (right - left) * value, bottom, radius, radius, bar)
+            val totalWidth = (right - left).coerceAtLeast(0f)
+            if (totalWidth <= 0f) return
+
+            val barHeight = 2.5f * density
+            val bottom = height - (if (tvMode) 4f else 3f) * density
+            val top = bottom - barHeight
+            val barRadius = barHeight / 2f
+            barPaint.color = accentColor
+
+            if (segments > 1) {
+                val gap = 3f * density
+                val segWidth = ((totalWidth - gap * (segments - 1)) / segments).coerceAtLeast(2f * density)
+                val currentPos = adPosition.coerceIn(1, segments)
+                val currentFill = (value ?: 0f).coerceIn(0f, 1f)
+                for (i in 1..segments) {
+                    val segLeft = left + (i - 1) * (segWidth + gap)
+                    val segRight = (segLeft + segWidth).coerceAtMost(right)
+                    canvas.drawRoundRect(segLeft, top, segRight, bottom, barRadius, barRadius, trackPaint)
+                    val fillFraction = when {
+                        i < currentPos -> 1f
+                        i == currentPos -> currentFill
+                        else -> 0f
+                    }
+                    if (fillFraction > 0f) {
+                        val fillRight = segLeft + (segRight - segLeft) * fillFraction
+                        canvas.drawRoundRect(segLeft, top, fillRight, bottom, barRadius, barRadius, barPaint)
+                    }
+                }
+            } else if (value != null) {
+                canvas.drawRoundRect(left, top, right, bottom, barRadius, barRadius, trackPaint)
+                val fill = value.coerceIn(0f, 1f)
+                if (fill > 0f) {
+                    canvas.drawRoundRect(left, top, left + totalWidth * fill, bottom, barRadius, barRadius, barPaint)
+                }
+            }
         }
     }
 
@@ -7869,8 +8188,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     private val adblockBadgeRefresh = Runnable { if (_binding != null) updateAdblockBadge() }
 
     /**
-     * Small box at the top right while the ad blocker works, on two lines like the proxyivshook userscript: the shield,
-     * "Mid-roll ad 2/3 · 12 s", the source of the stream without the ad under it, smaller, and the bar of the ad.
+     * Compact floating badge at the top right while the ad blocker works (Swap, Swap+, or Proxy):
+     * TV Style A (compact mini-card with roll label, countdown, source/resolution, and segmented progress bar)
+     * and Mobile Style B1 (micro-capsule with shield, countdown, and segmented progress bar).
      */
     private fun updateAdblockBadge() {
         val prefs = requireContext().prefs()
@@ -7888,17 +8208,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             return
         }
         val info = getAdblockInfo()
-        val badge = tvAdblockView ?: if (info == null) return else AdblockBadge(requireContext()).apply {
-            setBackgroundResource(R.drawable.tv_chat_overlay_background)
-            setTextColor(android.graphics.Color.WHITE)
-            textSize = if (isTv) 13f else 11f
+        val badge = tvAdblockView ?: if (info == null) return else AdblockBadge(requireContext(), isTv).apply {
             val density = resources.displayMetrics.density
-            if (isTv) {
-                // room under the text for the bar
-                setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
-            } else {
-                setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
-            }
             getTopRightStack().addView(this, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = ((if (isTv) 8 else 4) * density).toInt()
             })
@@ -7906,49 +8217,15 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         }
         badge.removeCallbacks(adblockBadgeRefresh)
         if (info != null) {
-            val density = resources.displayMetrics.density
-            if (!isTv) {
-                val padH = (8 * density).toInt()
-                val padV = (4 * density).toInt()
-                if (badge.paddingLeft != padH || badge.paddingBottom != padV) {
-                    badge.setPadding(padH, padV, padH, padV)
-                }
-                val accent = com.github.andreyasadchy.xtra.ui.mobile.MobileAccent.color(requireContext())
+            val accent = if (isTv) {
+                com.github.andreyasadchy.xtra.ui.tv.TvAccent.color
+            } else {
+                com.github.andreyasadchy.xtra.ui.mobile.MobileAccent.color(requireContext())
                     ?: com.github.andreyasadchy.xtra.ui.tv.TvAccent.color
-                val text = android.text.SpannableStringBuilder()
-                com.github.andreyasadchy.xtra.util.chat.TvChatNotices.appendIcon(requireContext(), text, R.drawable.tv_ic_shield, accent, badge.textSize * 1.05f)
-                val titleStart = text.length
-                text.append(getString(R.string.tv_adblock_ad))
-                text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), titleStart, text.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                if (badge.text?.toString() != text.toString()) {
-                    badge.text = text
-                }
-                (badge as? AdblockBadge)?.setProgress(null)
-                badge.visibility = View.VISIBLE
-                return
             }
-            val padBottom = ((if (info.progress != null) 10 else 6) * density).toInt()
-            if (badge.paddingBottom != padBottom) {
-                badge.setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), padBottom)
-            }
-            val text = android.text.SpannableStringBuilder()
-            com.github.andreyasadchy.xtra.util.chat.TvChatNotices.appendIcon(requireContext(), text, R.drawable.tv_ic_shield, com.github.andreyasadchy.xtra.ui.tv.TvAccent.color, badge.textSize * 1.1f)
-            val titleStart = text.length
-            text.append(info.title)
-            text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), titleStart, text.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            if (!info.source.isNullOrBlank()) {
-                text.append("\n")
-                val sourceStart = text.length
-                text.append(info.source)
-                text.setSpan(android.text.style.RelativeSizeSpan(0.85f), sourceStart, text.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                text.setSpan(android.text.style.ForegroundColorSpan(0xB3FFFFFF.toInt()), sourceStart, text.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            if (badge.text?.toString() != text.toString()) {
-                badge.text = text
-            }
-            (badge as? AdblockBadge)?.setProgress(info.progress)
+            badge.bind(info, accent)
             badge.visibility = View.VISIBLE
-            if (info.progress != null) {
+            if (info.progress != null || info.remainingSeconds != null) {
                 badge.postDelayed(adblockBadgeRefresh, 250L)
             }
         } else {
@@ -9896,7 +10173,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     playbackService?.channelLogin,
                     requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0,
                     requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
+                    TwitchApiHelper.getGQLAccountHeaders(requireContext()),
                     TwitchApiHelper.getHelixHeaders(requireContext()),
                 )
             }
@@ -9909,7 +10186,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     playbackService?.channelLogin,
                     requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0,
                     requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
+                    TwitchApiHelper.getGQLAccountHeaders(requireContext()),
                     TwitchApiHelper.getHelixHeaders(requireContext()),
                 )
                 if (!videoId.isNullOrBlank() && (isTv || requireContext().prefs().getBoolean(C.PLAYER_GAMES_BUTTON, true) || requireContext().prefs().getBoolean(C.PLAYER_MENU_GAMES, false))) {
@@ -9929,7 +10206,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     playbackService?.channelLogin,
                     requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0,
                     requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
+                    TwitchApiHelper.getGQLAccountHeaders(requireContext()),
                     TwitchApiHelper.getHelixHeaders(requireContext()),
                 )
             }
@@ -9944,8 +10221,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     !requireContext().prefs().getBoolean(C.UI_ACTIVATE_NOTIFICATIONS_WHEN_FOLLOWING, true),
                     playbackService?.createdAt,
                     requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                    requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false),
+                    TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                    false,
                 )
             }
             "unfollow" -> {
@@ -9954,8 +10231,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     playbackService?.channelId,
                     requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0,
                     requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                    requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false),
+                    TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                    false,
                 )
             }
         }

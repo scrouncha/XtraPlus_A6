@@ -320,7 +320,7 @@ object TvHeader {
             text(appBar, R.id.gameName)
         } ?: toolbar?.title?.toString()?.takeIf { it.isNotBlank() } ?: sectionTitle?.invoke()
         val subtitle = if (isChannel) {
-            listOfNotNull(text(appBar, R.id.title), text(appBar, R.id.gameName)).joinToString("  ·  ").takeIf { it.isNotEmpty() }
+            listOfNotNull(text(appBar, R.id.title) ?: text(appBar, R.id.offlineTitle), text(appBar, R.id.gameName)).joinToString("  ·  ").takeIf { it.isNotEmpty() }
         } else null
         val stats = listOf(R.id.viewers, R.id.uptime, R.id.broadcastersCount, R.id.followers, R.id.userFollowers, R.id.lastBroadcast)
             .mapNotNull { text(appBar, it) }.joinToString("   ").takeIf { it.isNotEmpty() }

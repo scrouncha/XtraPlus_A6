@@ -200,115 +200,132 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                     userImage.visibility = View.GONE
                 }
             }
-            val isLoggedIn = !TwitchApiHelper.getGQLHeaders(requireContext(), true)[C.HEADER_TOKEN].isNullOrBlank() ||
+            val isLoggedIn = !TwitchApiHelper.getGQLAccountHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank() ||
                     !TwitchApiHelper.getHelixHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank()
             val setting = requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0
+            val isTv = resources.getBoolean(R.bool.isTv)
             val navController = findNavController()
             val appBarConfiguration = AppBarConfiguration(setOf(R.id.rootGamesFragment, R.id.rootTopFragment, R.id.followPagerFragment, R.id.followMediaFragment, R.id.savedPagerFragment, R.id.savedMediaFragment))
             toolbar.setupWithNavController(navController, appBarConfiguration)
-            com.github.andreyasadchy.xtra.ui.mobile.MobileUi.setupMobileToolbar(toolbar, activity)
+            com.github.andreyasadchy.xtra.ui.mobile.MobileUi.setupMobileToolbar(
+                toolbar,
+                activity,
+                args.channelName ?: args.channelLogin ?: "",
+            )
             toolbar.menu.findItem(R.id.login).title = if (isLoggedIn) getString(R.string.log_out) else getString(R.string.log_in)
-            // buttons hidden in the settings (tabs of the channel)
-            requireContext().prefs().getStringSet(C.UI_CHANNEL_HIDDEN_BUTTONS, C.DEFAULT_CHANNEL_HIDDEN_BUTTONS)?.let { hidden ->
-                toolbar.menu.findItem(R.id.download)?.isVisible = "download" !in hidden
-                toolbar.menu.findItem(R.id.share)?.isVisible = "share" !in hidden
-                toolbar.menu.findItem(R.id.toggleNotifications)?.isVisible = "notifications" !in hidden
+            val hiddenChannelButtons = requireContext().prefs().getStringSet(C.UI_CHANNEL_HIDDEN_BUTTONS, C.DEFAULT_CHANNEL_HIDDEN_BUTTONS) ?: emptySet()
+            val showNotifAction = "notifications" !in hiddenChannelButtons
+            toolbar.menu.findItem(R.id.download)?.isVisible = "download" !in hiddenChannelButtons
+            toolbar.menu.findItem(R.id.share)?.isVisible = "share" !in hiddenChannelButtons
+            toolbar.menu.findItem(R.id.toggleNotifications)?.isVisible = isTv && showNotifAction
+            mobileNotifBtn?.visibility = if (!isTv && showNotifAction) View.VISIBLE else View.GONE
+
+            val triggerToggleNotifications = {
+                viewModel.notificationsEnabled.value?.let {
+                    if (it) {
+                        viewModel.disableNotifications(
+                            requireContext().tokenPrefs().getString(C.USER_ID, null),
+                            args.channelId,
+                            setting,
+                            requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                            TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                            TwitchApiHelper.shouldUseIntegrityForAccountMutation(requireContext())
+                        )
+                    } else {
+                        val notificationsEnabled = requireContext().prefs().getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false)
+                        viewModel.enableNotifications(
+                            requireContext().tokenPrefs().getString(C.USER_ID, null),
+                            args.channelId,
+                            setting,
+                            notificationsEnabled,
+                            requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                            TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                            TwitchApiHelper.shouldUseIntegrityForAccountMutation(requireContext())
+                        )
+                        if (!args.channelId.isNullOrBlank() && !notificationsEnabled) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ActivityCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+                            }
+                            viewModel.updateNotifications(
+                                requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                                TwitchApiHelper.getGQLAccountHeaders(requireContext()),
+                                TwitchApiHelper.getHelixHeaders(requireContext())
+                            )
+                            WorkManager.getInstance(requireContext()).enqueueUniquePeriodicWork(
+                                "live_notifications",
+                                ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+                                PeriodicWorkRequestBuilder<LiveNotificationWorker>(15, TimeUnit.MINUTES)
+                                    .setInitialDelay(1, TimeUnit.MINUTES)
+                                    .setConstraints(
+                                        Constraints.Builder()
+                                            .setRequiredNetworkType(NetworkType.CONNECTED)
+                                            .build()
+                                    )
+                                    .build()
+                            )
+                            requireContext().prefs().edit { putBoolean(C.LIVE_NOTIFICATIONS_ENABLED, true) }
+                        }
+                    }
+                }
             }
+
+            val triggerFollowToggle = {
+                viewModel.isFollowing.value?.let {
+                    if (it) {
+                        requireContext().getAlertDialogBuilder()
+                            .setMessage(getString(R.string.unfollow_channel,
+                                if (args.channelLogin != null && !args.channelLogin.equals(args.channelName, true)) {
+                                    when (requireContext().prefs().getString(C.UI_NAME_DISPLAY, "0")) {
+                                        "0" -> "${args.channelName}(${args.channelLogin})"
+                                        "1" -> args.channelName
+                                        else -> args.channelLogin
+                                    }
+                                } else {
+                                    args.channelName
+                                }
+                            ))
+                            .setNegativeButton(getString(R.string.no), null)
+                            .setPositiveButton(getString(R.string.yes)) { _, _ ->
+                                viewModel.deleteFollowChannel(
+                                    requireContext().tokenPrefs().getString(C.USER_ID, null),
+                                    args.channelId,
+                                    setting,
+                                    requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                                    TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                                    TwitchApiHelper.shouldUseIntegrityForAccountMutation(requireContext()),
+                                )
+                            }
+                            .show()
+                    } else {
+                        viewModel.saveFollowChannel(
+                            requireContext().tokenPrefs().getString(C.USER_ID, null),
+                            args.channelId,
+                            args.channelLogin,
+                            args.channelName,
+                            setting,
+                            requireContext().prefs().getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false),
+                            !requireContext().prefs().getBoolean(C.UI_ACTIVATE_NOTIFICATIONS_WHEN_FOLLOWING, true),
+                            requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                            TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                            TwitchApiHelper.shouldUseIntegrityForAccountMutation(requireContext()),
+                        )
+                    }
+                }
+            }
+
+            mobileFollowBtn?.setOnClickListener { triggerFollowToggle() }
+            mobileNotifBtn?.setOnClickListener { triggerToggleNotifications() }
+
             toolbar.setOnMenuItemClickListener { menuItem ->
                 when (menuItem.itemId) {
                     R.id.toggleNotifications -> {
-                        viewModel.notificationsEnabled.value?.let {
-                            if (it) {
-                                viewModel.disableNotifications(
-                                    requireContext().tokenPrefs().getString(C.USER_ID, null),
-                                    args.channelId,
-                                    setting,
-                                    requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                                    requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false)
-                                )
-                            } else {
-                                val notificationsEnabled = requireContext().prefs().getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false)
-                                viewModel.enableNotifications(
-                                    requireContext().tokenPrefs().getString(C.USER_ID, null),
-                                    args.channelId,
-                                    setting,
-                                    notificationsEnabled,
-                                    requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                                    requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false)
-                                )
-                                if (!args.channelId.isNullOrBlank() && !notificationsEnabled) {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                        ActivityCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                                    ) {
-                                        ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-                                    }
-                                    viewModel.updateNotifications(
-                                        requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                                        TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                                        TwitchApiHelper.getHelixHeaders(requireContext())
-                                    )
-                                    WorkManager.getInstance(requireContext()).enqueueUniquePeriodicWork(
-                                        "live_notifications",
-                                        ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
-                                        PeriodicWorkRequestBuilder<LiveNotificationWorker>(15, TimeUnit.MINUTES)
-                                            .setInitialDelay(1, TimeUnit.MINUTES)
-                                            .setConstraints(
-                                                Constraints.Builder()
-                                                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                                                    .build()
-                                            )
-                                            .build()
-                                    )
-                                    requireContext().prefs().edit { putBoolean(C.LIVE_NOTIFICATIONS_ENABLED, true) }
-                                }
-                            }
-                        }
+                        triggerToggleNotifications()
                         true
                     }
                     R.id.followButton -> {
-                        viewModel.isFollowing.value?.let {
-                            if (it) {
-                                requireContext().getAlertDialogBuilder()
-                                    .setMessage(getString(R.string.unfollow_channel,
-                                        if (args.channelLogin != null && !args.channelLogin.equals(args.channelName, true)) {
-                                            when (requireContext().prefs().getString(C.UI_NAME_DISPLAY, "0")) {
-                                                "0" -> "${args.channelName}(${args.channelLogin})"
-                                                "1" -> args.channelName
-                                                else -> args.channelLogin
-                                            }
-                                        } else {
-                                            args.channelName
-                                        }
-                                    ))
-                                    .setNegativeButton(getString(R.string.no), null)
-                                    .setPositiveButton(getString(R.string.yes)) { _, _ ->
-                                        viewModel.deleteFollowChannel(
-                                            requireContext().tokenPrefs().getString(C.USER_ID, null),
-                                            args.channelId,
-                                            setting,
-                                            requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                                            TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                                            requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false),
-                                        )
-                                    }
-                                    .show()
-                            } else {
-                                viewModel.saveFollowChannel(
-                                    requireContext().tokenPrefs().getString(C.USER_ID, null),
-                                    args.channelId,
-                                    args.channelLogin,
-                                    args.channelName,
-                                    setting,
-                                    requireContext().prefs().getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false),
-                                    !requireContext().prefs().getBoolean(C.UI_ACTIVATE_NOTIFICATIONS_WHEN_FOLLOWING, true),
-                                    requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                                    requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false),
-                                )
-                            }
-                        }
+                        triggerFollowToggle()
                         true
                     }
                     R.id.search -> {
@@ -368,6 +385,13 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                                     title = getString(R.string.enable_notifications)
                                 }
                             }
+                            mobileNotifBtn?.apply {
+                                setImageResource(if (it) R.drawable.baseline_notifications_black_24 else R.drawable.baseline_notifications_none_black_24)
+                                contentDescription = getString(if (it) R.string.disable_notifications else R.string.enable_notifications)
+                                imageTintList = android.content.res.ColorStateList.valueOf(
+                                    if (it) 0xFFFACC15.toInt() else android.graphics.Color.WHITE
+                                )
+                            }
                         }
                     }
                 }
@@ -394,7 +418,8 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
             }
             if (setting == 0 || setting == 1) {
                 val followButton = toolbar.menu.findItem(R.id.followButton)
-                followButton?.isVisible = true
+                followButton?.isVisible = isTv
+                mobileFollowBtn?.visibility = if (!isTv) View.VISIBLE else View.GONE
                 viewLifecycleOwner.lifecycleScope.launch {
                     repeatOnLifecycle(Lifecycle.State.STARTED) {
                         viewModel.isFollowing.collectLatest {
@@ -407,6 +432,13 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                                         icon = ContextCompat.getDrawable(requireContext(), R.drawable.baseline_favorite_border_black_24)
                                         title = getString(R.string.follow)
                                     }
+                                }
+                                mobileFollowBtn?.apply {
+                                    setImageResource(if (it) R.drawable.baseline_favorite_black_24 else R.drawable.baseline_favorite_border_black_24)
+                                    contentDescription = getString(if (it) R.string.unfollow else R.string.follow)
+                                    imageTintList = android.content.res.ColorStateList.valueOf(
+                                        if (it) 0xFFFF4D6D.toInt() else android.graphics.Color.WHITE
+                                    )
                                 }
                             }
                         }
@@ -621,7 +653,7 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
             args.channelLogin,
             requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0,
             requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-            TwitchApiHelper.getGQLHeaders(requireContext(), true),
+            TwitchApiHelper.getGQLAccountHeaders(requireContext()),
             TwitchApiHelper.getHelixHeaders(requireContext()),
         )
     }
@@ -687,8 +719,16 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                 streamLayout.visibility = View.VISIBLE
                 title.visibility = View.VISIBLE
                 title.text = stream.title?.trim()
+                offlineTitle.visibility = View.GONE
             } else {
                 title.visibility = View.GONE
+                val offlineText = if (stream?.viewerCount == null) viewModel.user.value?.broadcastTitle?.trim() else null
+                if (!offlineText.isNullOrEmpty()) {
+                    offlineTitle.visibility = View.VISIBLE
+                    offlineTitle.text = offlineText
+                } else {
+                    offlineTitle.visibility = View.GONE
+                }
             }
             if (!stream?.gameName.isNullOrBlank()) {
                 streamLayout.visibility = View.VISIBLE
@@ -750,6 +790,14 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
 
     private fun updateUserLayout(user: User) {
         with(binding) {
+            val isOffline = viewModel.stream.value?.viewerCount == null && viewModel.stream.value?.title.isNullOrBlank()
+            val offlineText = if (isOffline) user.broadcastTitle?.trim() else null
+            if (!offlineText.isNullOrEmpty()) {
+                offlineTitle.visibility = View.VISIBLE
+                offlineTitle.text = offlineText
+            } else {
+                offlineTitle.visibility = View.GONE
+            }
             if (viewModel.stream.value?.viewerCount == null && user.lastBroadcast != null) {
                 val text = user.lastBroadcast?.let {
                     Instant.parseOrNull(it)?.toEpochMilliseconds()?.takeIf { ms -> ms > 0 }?.let { time ->
@@ -883,7 +931,7 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                     args.channelLogin,
                     requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0,
                     requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
+                    TwitchApiHelper.getGQLAccountHeaders(requireContext()),
                     TwitchApiHelper.getHelixHeaders(requireContext()),
                 )
             }
@@ -897,8 +945,8 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                     requireContext().prefs().getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false),
                     !requireContext().prefs().getBoolean(C.UI_ACTIVATE_NOTIFICATIONS_WHEN_FOLLOWING, true),
                     requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                    requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false),
+                    TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                    false,
                 )
             }
             "unfollow" -> {
@@ -907,8 +955,8 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                     args.channelId,
                     requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0,
                     requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                    requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false),
+                    TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                    false,
                 )
             }
             "enableNotifications" -> {
@@ -919,8 +967,8 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                         requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0,
                         requireContext().prefs().getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false),
                         requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                        TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                        requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false),
+                        TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                        false,
                     )
                 }
             }
@@ -931,8 +979,8 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                         it,
                         requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0,
                         requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                        TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                        requireContext().prefs().getBoolean(C.ENABLE_INTEGRITY, false),
+                        TwitchApiHelper.getGQLAccountMutationHeaders(requireContext()),
+                        false,
                     )
                 }
             }

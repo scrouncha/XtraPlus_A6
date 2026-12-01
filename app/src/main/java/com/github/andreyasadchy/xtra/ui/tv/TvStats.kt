@@ -269,12 +269,12 @@ object TvStats {
             val format = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
             sorted.forEach { key ->
                 val time = format.parse(key)?.time ?: return@forEach
-                length = if (previous != null && Math.round((time - previous!!) / dayMs.toDouble()) == 1L) length + 1 else 1
+                length = if (previous != null && Math.round((time - previous) / dayMs.toDouble()) == 1L) length + 1 else 1
                 best = maxOf(best, length)
                 previous = time
             }
             // the run going on counts if it reaches today or yesterday
-            if (previous != null && Math.round((format.parse(dayKey(now))!!.time - previous!!) / dayMs.toDouble()) <= 1L) {
+            if (previous != null && Math.round((format.parse(dayKey(now))!!.time - previous) / dayMs.toDouble()) <= 1L) {
                 current = length
             }
             best to current

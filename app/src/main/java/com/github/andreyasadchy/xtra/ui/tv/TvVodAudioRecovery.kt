@@ -191,6 +191,11 @@ object TvVodAudioRecovery {
         Thread(r, "XtraVodAudioProbe").apply { isDaemon = true }
     }
 
+    /** Separate pool from [probeExecutor] so concurrent representative probes never deadlock on leaf HTTP probes. */
+    private val rangeProbeExecutor = Executors.newFixedThreadPool(8) { r ->
+        Thread(r, "XtraVodAudioRange").apply { isDaemon = true }
+    }
+
     fun isEnabled(context: Context): Boolean =
         context.prefs().getBoolean(C.TV_VOD_AUDIO_RECOVERY, false)
 
@@ -399,8 +404,15 @@ object TvVodAudioRecovery {
                 probeTasks.add(unresolved to reps)
             }
 
-            for ((unresolved, reps) in probeTasks) {
-                val repModes = reps.map { rep ->
+            val uniqueReps = LinkedHashMap<String, ParsedMutedSegment>()
+            for ((_, reps) in probeTasks) {
+                for (rep in reps) {
+                    uniqueReps.putIfAbsent(rep.segmentKey, rep)
+                }
+            }
+            val probedByKey = HashMap<String, SegmentMode>(uniqueReps.size)
+            if (uniqueReps.size <= 1) {
+                for (rep in uniqueReps.values) {
                     val unmutedAbs = resolveAbsoluteUrl(playlistUrl, rep.urlFor(SegmentMode.UNMUTED))
                     val plainAbs = resolveAbsoluteUrl(playlistUrl, rep.urlFor(SegmentMode.PLAIN))
                     val mutedAbs = resolveAbsoluteUrl(playlistUrl, rep.urlFor(SegmentMode.MUTED))
@@ -411,7 +423,33 @@ object TvVodAudioRecovery {
                         }
                         .getOrDefault(SegmentMode.MUTED)
                     session.segmentModes[rep.segmentKey] = mode
-                    rep to mode
+                    probedByKey[rep.segmentKey] = mode
+                }
+            } else {
+                val futures = uniqueReps.values.map { rep ->
+                    val unmutedAbs = resolveAbsoluteUrl(playlistUrl, rep.urlFor(SegmentMode.UNMUTED))
+                    val plainAbs = resolveAbsoluteUrl(playlistUrl, rep.urlFor(SegmentMode.PLAIN))
+                    val mutedAbs = resolveAbsoluteUrl(playlistUrl, rep.urlFor(SegmentMode.MUTED))
+                    val durMs = (rep.endMs - rep.startMs).coerceAtLeast(1_000L)
+                    rep to rangeProbeExecutor.submit(Callable {
+                        runCatching { prober.probe(unmutedAbs, plainAbs, mutedAbs, durMs) }
+                            .onFailure { err ->
+                                runCatching { Log.w(TAG, "VOD audio probe exception for $unmutedAbs", err) }
+                            }
+                            .getOrDefault(SegmentMode.MUTED)
+                    })
+                }
+                for ((rep, future) in futures) {
+                    val mode = runCatching { future.get(PROBE_TIMEOUT_MS + 2_000L, TimeUnit.MILLISECONDS) }
+                        .getOrDefault(SegmentMode.MUTED)
+                    session.segmentModes[rep.segmentKey] = mode
+                    probedByKey[rep.segmentKey] = mode
+                }
+            }
+
+            for ((unresolved, reps) in probeTasks) {
+                val repModes = reps.map { rep ->
+                    rep to (probedByKey[rep.segmentKey] ?: session.segmentModes[rep.segmentKey] ?: SegmentMode.MUTED)
                 }
                 // Require majority confirmation (e.g. >= 2/3 when 3 probed) so a single cached edge segment
                 // does not mark an entire muted range green only to fall back to silent -muted during playback.

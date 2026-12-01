@@ -117,7 +117,7 @@ class FollowPagerFragment : Fragment(), Scrollable, FragmentHost {
     fun selectMenuTab(key: String?): Boolean {
         val b = _binding ?: return false
         if (!isAdded) return false
-        val showVideosTab = !TwitchApiHelper.getGQLHeaders(requireContext(), true)[C.HEADER_TOKEN].isNullOrBlank()
+        val showVideosTab = !TwitchApiHelper.getGQLAccountHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank()
         if (key == "2" && !showVideosTab) return false
 
         if (isTv()) {
@@ -340,7 +340,7 @@ class FollowPagerFragment : Fragment(), Scrollable, FragmentHost {
             val activity = requireActivity() as MainActivity
             val navController = findNavController()
             val appBarConfiguration = AppBarConfiguration(setOf(R.id.rootGamesFragment, R.id.rootTopFragment, R.id.followPagerFragment, R.id.followMediaFragment, R.id.savedPagerFragment, R.id.savedMediaFragment))
-            val isLoggedIn = !TwitchApiHelper.getGQLHeaders(requireContext(), true)[C.HEADER_TOKEN].isNullOrBlank() ||
+            val isLoggedIn = !TwitchApiHelper.getGQLAccountHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank() ||
                     !TwitchApiHelper.getHelixHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank()
             toolbar.setupWithNavController(navController, appBarConfiguration)
             com.github.andreyasadchy.xtra.ui.mobile.MobileUi.setupMobileToolbar(toolbar, activity, getString(R.string.following))
@@ -362,7 +362,7 @@ class FollowPagerFragment : Fragment(), Scrollable, FragmentHost {
                     else -> false
                 }
             }
-            val showVideosTab = !TwitchApiHelper.getGQLHeaders(requireContext(), true)[C.HEADER_TOKEN].isNullOrBlank()
+            val showVideosTab = !TwitchApiHelper.getGQLAccountHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank()
             val tabList = requireContext().prefs().getString(C.UI_FOLLOWING_TABS, null).let { tabPref ->
                 val defaultTabs = C.DEFAULT_FOLLOWING_TABS.split(',')
                 if (tabPref != null) {
@@ -399,7 +399,7 @@ class FollowPagerFragment : Fragment(), Scrollable, FragmentHost {
                     if (isTv()) {
                         val key = pagerTabs.getOrNull(position)
                         syncTvHeaderSelection(key)
-                        (activity as? MainActivity)?.onFollowTabChanged(key)
+                        activity.onFollowTabChanged(key)
                     }
                     syncSortBarForPosition(position)
                 }
@@ -434,7 +434,7 @@ class FollowPagerFragment : Fragment(), Scrollable, FragmentHost {
     override fun onResume() {
         super.onResume()
         val ctx = context ?: return
-        val showVideosTab = !TwitchApiHelper.getGQLHeaders(ctx, true)[C.HEADER_TOKEN].isNullOrBlank()
+        val showVideosTab = !TwitchApiHelper.getGQLAccountHeaders(ctx)[C.HEADER_TOKEN].isNullOrBlank()
         val tabList = ctx.prefs().getString(C.UI_FOLLOWING_TABS, null).let { tabPref ->
             val defaultTabs = C.DEFAULT_FOLLOWING_TABS.split(',')
             if (tabPref != null) {

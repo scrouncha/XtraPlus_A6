@@ -114,6 +114,7 @@
     <string name="time_followed">Tempo seguindo</string>
     <string name="alphabetically">Alfabeticamente</string>
     <string name="last_broadcast">Última transmisión</string>
+    <string name="sort_live_first">En directo primeiro</string>
     <string name="order">Orde</string>
     <string name="descending">Descendente</string>
     <string name="ascending">Ascendente</string>
@@ -319,7 +320,7 @@
     <string name="handle_audio_becoming_noisy">Poñer en pausa cando se desconecten os auriculares</string>
     <string name="proxy_playback_access_token">Token de acceso á reprodución mediante proxy</string>
     <string name="proxy_multivariant_playlist">Lista de reprodución multivariante mediante proxy</string>
-    <string name="proxy_media_playlist">Lista de reprodución multimedia mediante proxy se se detectan anuncios</string>
+    <string name="proxy_media_playlist">Proxy da lista multimedia</string>
     <string name="proxy_host">Servidor</string>
     <string name="proxy_port">Porto</string>
     <string name="proxy_user">Nome de usuario</string>
@@ -446,7 +447,11 @@
     <string name="minimize">Minimizar</string>
     <string name="player_menu_settings">Axustes do menú do reprodutor</string>
     <string name="chapters">Capítulos</string>
-    <string name="seek_to_live">Ir ao directo</string>
+    <string name="seek_to_live">Sincronizar co directo</string>
+    <string name="seek_to_live_summary">Mostra a latencia do directo nunha pastilla clicable para volver o máis preto posible do directo</string>
+    <string name="synced_to_live">Sincronizado co directo</string>
+    <string name="already_at_live_edge">Xa estás o máis preto posible do directo</string>
+    <string name="sync_to_live_ad_unavailable">Non dispoñible durante un anuncio</string>
     <string name="audio_compressor">Compresor de audio</string>
     <string name="subtitles">Subtítulos</string>
     <string name="chat_input_toggle">Alternar entrada de chat</string>
@@ -597,7 +602,7 @@
     <string name="tv_live">EN DIRECTO</string>
     <string name="tv_stats_for_nerds">Estatísticas para nerds</string>
     <string name="tv_reload">Recargar</string>
-    <string name="tv_go_to_live">Ir ao directo</string>
+    <string name="tv_go_to_live">Sincronizar co directo</string>
     <string name="tv_more">Máis</string>
     <string name="tv_aspect_ratio">Proporción da imaxe</string>
     <string name="tv_write_message">Escribir no chat</string>
@@ -932,7 +937,7 @@
     <string name="tv_proxy_mode_always">Sempre</string>
     <string name="tv_proxy_mode_ads">Durante os anuncios</string>
     <string name="tv_proxies_1440p">Os proxys públicos chegan ata 1080p. Para 1440p, usa un proxy que o emita ou escolle \"Durante os anuncios\" para telo fóra dos anuncios.</string>
-    <string name="tv_adblock_summary_1440p">Cambia temporalmente a 360p durante os anuncios e volve á calidade máxima despois (compatible con 1440p).</string>
+    <string name="tv_adblock_summary_1440p">Cambia a 360p durante os anuncios con breves cortes do fluxo e logo restaura a calidade máxima (compatible con 1440p).</string>
     <string name="tv_chat_sub_prime">Prime</string>
     <string name="tv_chat_sub_tier">Nivel %1$d</string>
     <string name="tv_chat_sub">%1$s subscribiuse</string>
@@ -1498,10 +1503,10 @@
     <string name="tv_chat_qr_regenerate">Rexenerar ligazón QR</string>
     <string name="tv_chat_qr_regenerated">Nova ligazón QR xerada — dispositivos anteriores desconectados</string>
     <string name="tv_chat_qr_reconnect">Reconectar</string>
-    <string name="tv_adblock_swap_desc">Baixa a 360p durante os anuncios. Compatible con 1440p.</string>
+    <string name="tv_adblock_swap_desc">Baixa a 360p con cortes durante anuncios. Compatible con 1440p.</string>
     <string name="tv_adblock_swap_plus_title">Adblock (Swap+)</string>
-    <string name="tv_adblock_swap_plus_desc">Sen cortes, ata 1080p (sen 1440p). Usa Swap en multi-stream e PiP.</string>
-    <string name="tv_adblock_swap_plus_summary">Substitúe anuncios sen cortes nin baixadas a 360p. Ata 1080p máx. (non compatible con 1440p). En multi-stream e PiP úsase Swap.</string>
+    <string name="tv_adblock_swap_plus_desc">Fluído en 1080p mesmo en anuncios (sen 1440p). Usa Swap en multi-stream e PiP.</string>
+    <string name="tv_adblock_swap_plus_summary">Mantén o fluxo fluído e en 1080p durante as pausas publicitarias, sen cortes nin baixadas a 360p (sen 1440p). Usa Swap en multi-stream e PiP.</string>
     <string name="tv_adblock_vod_desc">~30 s de atraso, sen anuncios. Compatible con 1440p (require VODs).</string>
     <string name="tv_vod_audio_recovery">Recuperar audio silenciado en VOD</string>
     <string name="tv_vod_audio_recovery_summary">Tenta restaurar o audio silenciado por DMCA en VOD, rebobinado DVR e Adblock (VOD) se o audio orixinal segue dispoñible en Twitch (non garantido ao 100 % segundo o VOD). Mostra zonas verdes (recuperadas) e vermellas (silenciadas) na barra.</string>
@@ -1549,8 +1554,8 @@
     <string name="interface_mode_tv">TV</string>
     <string name="interface_mode_mobile">Móbil</string>
     <string name="mobile_accent_color_title">Cor de acento</string>
-    <string name="mobile_adblock_swap_plus_desc">Directo sen cortes, ata 1080p máx. (sen 1440p).</string>
-    <string name="mobile_adblock_swap_plus_summary">Substitúe anuncios sen cortes nin baixadas a 360p. Ata 1080p máx. (non compatible con 1440p).</string>
+    <string name="mobile_adblock_swap_plus_desc">Fluído en 1080p mesmo en anuncios (sen 1440p).</string>
+    <string name="mobile_adblock_swap_plus_summary">Mantén o fluxo fluído e en 1080p durante as pausas publicitarias, sen cortes nin baixadas a 360p (sen 1440p).</string>
     <string name="mobile_adblock_vod_desc">~30 s de atraso, sen anuncios. Compatible con 1440p (require VODs).</string>
     <string name="mobile_adblock_vod_summary">Reproduce o directo mediante o seu VOD activo (~30 s de atraso) sen anuncios. Compatible con 1440p (require VODs activados na canle).</string>
     <string name="proxy_protocol">Protocolo</string>
@@ -1558,6 +1563,8 @@
     <string name="show_stream_language">Mostrar idioma do directo</string>
     <string name="show_stream_language_summary">Mostra unha pequena insignia co código de idioma nas miniaturas</string>
     <string name="tv_remote_action_scroll_chat">Desprazar o chat</string>
+    <string name="tv_remote_action_chat_qr">Chat no teléfono (QR)</string>
     <string name="tv_chat_scroll_hint_paused">Chat en pausa · ▲▼ Desprazar · OK Últimos · Atrás Saír</string>
     <string name="tv_chat_scroll_hint_live">Chat en directo · ▲▼ Desprazar · Atrás Saír</string>
+    <string name="use_gql_recent_messages">Cargar mensaxes recentes desde Twitch ao iniciar sesión</string>
 </resources>

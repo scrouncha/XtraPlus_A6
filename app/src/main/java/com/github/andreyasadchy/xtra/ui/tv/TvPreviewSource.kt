@@ -54,6 +54,11 @@ object TvPreviewSource {
         }
     }
 
+    /** Stops active preview playback across browsing screens without releasing warm players. */
+    fun stopAll() {
+        previewers.toList().forEach { it.stopPreview() }
+    }
+
     /** Releases all preview ExoPlayers immediately (e.g. when entering a real player or backgrounding the app). */
     fun releaseAll() {
         previewers.toList().forEach { it.releasePreview() }

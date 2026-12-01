@@ -100,6 +100,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="3dp"
                     android:background="@drawable/mobile_live_badge_bg"
+                    android:drawablePadding="4dp"
+                    android:gravity="center_vertical"
                     android:paddingStart="6dp"
                     android:paddingTop="1dp"
                     android:paddingEnd="6dp"
@@ -107,16 +109,21 @@
                     android:text="@string/tv_live_badge"
                     android:textColor="@android:color/white"
                     android:textSize="9.5sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    app:drawableStartCompat="@drawable/ic_live_dot_small" />
 
                 <TextView
                     android:id="@+id/viewers"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:drawablePadding="4dp"
+                    android:gravity="center_vertical"
                     android:textAppearance="?attr/textAppearanceBodyMedium"
                     android:textStyle="bold"
                     android:visibility="gone"
-                    tools:text="1337499"
+                    app:drawableStartCompat="@drawable/ic_eye_badge_small"
+                    app:drawableTint="?android:attr/textColorPrimary"
+                    tools:text="13.3K"
                     tools:visibility="visible" />
 
                 <TextView

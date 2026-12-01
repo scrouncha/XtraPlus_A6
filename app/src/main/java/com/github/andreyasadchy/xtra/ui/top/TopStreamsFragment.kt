@@ -184,17 +184,18 @@ class TopStreamsFragment : PagedListFragment(), Scrollable, StreamsSortDialog.On
 
     override fun initialize() {
         val isTv = resources.getBoolean(R.bool.isTv)
+        val isSuggestedGrid = args.sort == com.github.andreyasadchy.xtra.ui.tv.TvRecommendedStreams.SORT_SUGGESTED
         viewLifecycleOwner.lifecycleScope.launch {
             if (viewModel.filter.value == null) {
                 val sortValues = viewModel.getGameSort("top_streams") ?: viewModel.getGameSort("default")
                 viewModel.setFilter(
                     sort = args.sort ?: sortValues?.streamSort,
-                    tags = args.tags ?: if (isTv) null else sortValues?.streamTags?.split(',')?.toTypedArray(),
+                    tags = if (isSuggestedGrid) null else args.tags ?: if (isTv) null else sortValues?.streamTags?.split(',')?.toTypedArray(),
                     // the language of "Popular" chosen in the Xtra TV settings, the same as the row of the home
-                    languages = args.languages ?: popularLanguages() ?: sortValues?.streamLanguages?.split(',')?.toTypedArray(),
+                    languages = if (isSuggestedGrid) null else args.languages ?: popularLanguages() ?: sortValues?.streamLanguages?.split(',')?.toTypedArray(),
                 )
-                viewModel.sortText.value = getString(R.string.sort_by, sortLabelFor(viewModel.sort))
-                viewModel.filtersText.value = if (viewModel.tags.isNotEmpty() || viewModel.languages.isNotEmpty()) {
+                viewModel.sortText.value = if (isSuggestedGrid) null else getString(R.string.sort_by, sortLabelFor(viewModel.sort))
+                viewModel.filtersText.value = if (!isSuggestedGrid && (viewModel.tags.isNotEmpty() || viewModel.languages.isNotEmpty())) {
                     buildString {
                         if (viewModel.tags.isNotEmpty()) {
                             append(
@@ -250,7 +251,7 @@ class TopStreamsFragment : PagedListFragment(), Scrollable, StreamsSortDialog.On
             }
         }
         with(binding) {
-            sortBar.root.visibility = View.VISIBLE
+            sortBar.root.visibility = if (isSuggestedGrid) View.GONE else View.VISIBLE
             sortBar.root.setOnClickListener {
                 StreamsSortDialog.newInstance(
                     sort = viewModel.sort,

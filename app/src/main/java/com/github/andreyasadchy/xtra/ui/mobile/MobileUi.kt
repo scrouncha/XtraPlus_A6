@@ -84,15 +84,24 @@ object MobileUi {
             0xB3FFFFFF.toInt(),
         )
 
+        val actionBarHeight = toolbar.minimumHeight.takeIf { it > 0 } ?: run {
+            val tv = android.util.TypedValue()
+            if (context.theme.resolveAttribute(android.R.attr.actionBarSize, tv, true)) {
+                android.util.TypedValue.complexToDimensionPixelSize(tv.data, context.resources.displayMetrics)
+            } else {
+                (56 * density).toInt()
+            }
+        }
+
         val container = LinearLayout(context).apply {
             tag = BRAND_TAG
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = androidx.appcompat.widget.Toolbar.LayoutParams(
                 androidx.appcompat.widget.Toolbar.LayoutParams.WRAP_CONTENT,
-                androidx.appcompat.widget.Toolbar.LayoutParams.WRAP_CONTENT,
+                actionBarHeight,
             ).apply {
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                gravity = Gravity.START or Gravity.TOP
             }
         }
 
@@ -123,6 +132,7 @@ object MobileUi {
             setTypeface(null, Typeface.BOLD)
             setTextColor(onSurface)
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
         textColumn.addView(brandTitle)
 
@@ -132,6 +142,8 @@ object MobileUi {
             textSize = 11.5f
             setTextColor(secondary)
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = (170 * density).toInt()
             visibility = if (subtitle.isNullOrBlank()) View.GONE else View.VISIBLE
         }
         textColumn.addView(subtitleView)
@@ -139,6 +151,9 @@ object MobileUi {
         container.addView(iconView)
         container.addView(textColumn)
 
+        if (toolbar.navigationIcon != null) {
+            toolbar.contentInsetStartWithNavigation = 0
+        }
         toolbar.title = null
         toolbar.addView(container)
     }
@@ -318,6 +333,7 @@ object MobileUi {
         primaryBadges: List<TextView?>,
         secondaryBadges: List<TextView?>,
         optionsButton: View? = null,
+        compactHiddenBadges: List<TextView?> = emptyList(),
     ) {
         val context = cardRoot.context
         if (TvUi.isTv(context)) return
@@ -384,11 +400,12 @@ object MobileUi {
                 cols == 2 -> (8 * d).toInt()
                 else -> (10 * d).toInt()
             }
-            if (lp.marginStart != hMargin || lp.topMargin != vMargin) {
+            val vBottomMargin = vMargin + (3 * d).toInt()
+            if (lp.marginStart != hMargin || lp.topMargin != vMargin || lp.bottomMargin != vBottomMargin) {
                 lp.marginStart = hMargin
                 lp.marginEnd = hMargin
                 lp.topMargin = vMargin
-                lp.bottomMargin = vMargin
+                lp.bottomMargin = vBottomMargin
                 textParent.layoutParams = lp
             }
         }
@@ -452,6 +469,9 @@ object MobileUi {
                     styleBadge(tv)
                 }
             }
+        }
+        if (cols >= 2) {
+            compactHiddenBadges.forEach { it?.visibility = View.GONE }
         }
     }
 

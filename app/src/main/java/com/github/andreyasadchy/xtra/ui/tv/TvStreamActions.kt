@@ -35,7 +35,7 @@ object TvStreamActions {
                     if (stream.channelLogin.isNullOrBlank()) {
                         emptyList()
                     } else if (isPlayingThis) {
-                        val existing = playerFrag?.getCoStreamers().orEmpty()
+                        val existing = playerFrag.getCoStreamers()
                         existing.ifEmpty {
                             withTimeoutOrNull(1200L) {
                                 TvCoStreamCache.loadForChannel(activity, channelId, stream.channelLogin, stream.title)
@@ -68,7 +68,7 @@ object TvStreamActions {
                     ) {
                         activity.startMultiStream(allCoStreams, stream)
                     }
-                    if (isPlayingThis && playerFrag?.isLiveOrDvrScreen() == true) {
+                    if (isPlayingThis && playerFrag.isLiveOrDvrScreen()) {
                         coStreamers.take(2).forEach { co ->
                             val coLogin = co.channelLogin ?: return@forEach
                             if (!activity.isStreamInTvPip(coLogin)) {

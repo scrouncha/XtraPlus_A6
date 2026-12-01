@@ -385,7 +385,7 @@ object TvVodHistorySync {
      * Note: a finished RECORDED VOD (including restricted/sub-only VODs) whose previewThumbnailURL is null/empty is NOT treated as live;
      * only Twitch's explicit `404_processing` placeholder or non-RECORDED status / active stream match marks it as an ongoing live recording.
      */
-    private fun isOngoingLiveRecording(
+    internal fun isOngoingLiveRecording(
         videoId: String,
         status: String?,
         thumbnailUrl: String?,
@@ -407,7 +407,7 @@ object TvVodHistorySync {
     /**
      * Filter 2: Matches [videoId] against live broadcast sessions watched in Xtra TV.
      */
-    private fun findMatchingLiveSession(
+    internal fun findMatchingLiveSession(
         sessions: List<LiveSessionEntry>,
         videoId: String,
         channelId: String?,
@@ -445,6 +445,15 @@ object TvVodHistorySync {
             videoStartMs <= s.lastSeenAtMs + 3 * 60_000L &&
                 videoEndMs >= s.openedAtMs - 3 * 60_000L &&
                 s.openedAtMs - videoStartMs <= 48 * 3600_000L
+        }
+    }
+
+    /** Fire-and-forget wrapper running [pullFromTwitch] on the internal supervised IO scope. */
+    fun pullFromTwitchAsync(context: Context, xtraModule: XtraModule, force: Boolean = false) {
+        val appCtx = context.applicationContext
+        if (!isEnabled(appCtx)) return
+        syncScope.launch {
+            pullFromTwitch(appCtx, xtraModule, force)
         }
     }
 
@@ -607,12 +616,12 @@ object TvVodHistorySync {
                     local.positionMs >= 30_000L &&
                     local.updatedAtMs > 0L &&
                     (nowMs - local.updatedAtMs) in 0L..120_000L
-                if (localRecentlyWatched && remotePosMs < 30_000L && (r.updatedAtMs <= 0L || r.updatedAtMs <= local!!.updatedAtMs + 60_000L)) {
+                if (localRecentlyWatched && remotePosMs < 30_000L && (r.updatedAtMs <= 0L || r.updatedAtMs <= local.updatedAtMs + 60_000L)) {
                     pushPositionAsync(
                         context = appCtx,
                         xtraModule = xtraModule,
                         videoId = r.id,
-                        positionMs = local!!.positionMs,
+                        positionMs = local.positionMs,
                         force = true,
                     )
                     return@forEachIndexed

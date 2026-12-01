@@ -32,7 +32,7 @@ class ChannelSuggestionsViewModel(
     ) {
         ChannelSuggestionsDataSource(
             channelLogin = args.channelLogin,
-            gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true),
+            gqlHeaders = TwitchApiHelper.getGQLAccountHeaders(applicationContext),
             graphQLRepository = graphQLRepository,
             enableIntegrity = applicationContext.prefs().getBoolean(C.ENABLE_INTEGRITY, false),
             networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),

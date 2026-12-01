@@ -64,34 +64,48 @@ class TopStreamsViewModel(
         get() = sort == StreamsSortDialog.SORT_RELEVANCE && TwitchApiHelper.isLoggedIn(applicationContext)
 
     /** Source of the list with the current sort and filters, also used by the player to load the list again (the other streams, left / right). */
-    fun createSource() = StreamsDataSource(
-        gqlQueryLanguages = languages.ifEmpty { null }?.mapNotNull { language ->
-            Language.entries.find { it.rawValue == language }
-        },
-        gqlQuerySort = when (sort) {
-            StreamsSortDialog.SORT_RELEVANCE -> if (relevance) StreamSort.RELEVANCE else StreamSort.VIEWER_COUNT
-            StreamsSortDialog.SORT_VIEWERS -> StreamSort.VIEWER_COUNT
-            StreamsSortDialog.SORT_VIEWERS_ASC -> StreamSort.VIEWER_COUNT_ASC
-            StreamsSortDialog.RECENT -> StreamSort.RECENT
-            else -> StreamSort.VIEWER_COUNT
-        },
-        gqlLanguages = languages.ifEmpty { null }?.toList(),
-        gqlSort = when (sort) {
-            StreamsSortDialog.SORT_RELEVANCE -> if (relevance) "RELEVANCE" else "VIEWER_COUNT"
-            StreamsSortDialog.SORT_VIEWERS -> "VIEWER_COUNT"
-            StreamsSortDialog.SORT_VIEWERS_ASC -> "VIEWER_COUNT_ASC"
-            StreamsSortDialog.RECENT -> "RECENT"
-            else -> "VIEWER_COUNT"
-        },
-        tags = tags.ifEmpty { null }?.toList(),
-        // "Recommended for you": the token of the account and a device id, Twitch gives the order chosen for that user
-        gqlHeaders = if (relevance) TwitchApiHelper.getGQLRecommendationHeaders(applicationContext) else TwitchApiHelper.getGQLHeaders(applicationContext),
-        graphQLRepository = graphQLRepository,
-        helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext),
-        helixRepository = helixRepository,
-        enableIntegrity = applicationContext.prefs().getBoolean(C.ENABLE_INTEGRITY, false),
-        networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-    )
+    fun createSource(): androidx.paging.PagingSource<Int, com.github.andreyasadchy.xtra.model.ui.Stream> {
+        if (sort == com.github.andreyasadchy.xtra.ui.tv.TvRecommendedStreams.SORT_SUGGESTED) {
+            return com.github.andreyasadchy.xtra.ui.tv.TvRecommendedStreams.createPagingSource(
+                context = applicationContext,
+                graphQLRepository = graphQLRepository,
+                localChannelFollowsRepository = (applicationContext as? XtraApp)?.xtraModule?.localChannelFollowsRepository,
+                gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext),
+                enableIntegrity = applicationContext.prefs().getBoolean(C.ENABLE_INTEGRITY, false),
+                networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                maxSeeds = 12,
+                maxEnrich = 60,
+            )
+        }
+        return StreamsDataSource(
+            gqlQueryLanguages = languages.ifEmpty { null }?.mapNotNull { language ->
+                Language.entries.find { it.rawValue == language }
+            },
+            gqlQuerySort = when (sort) {
+                StreamsSortDialog.SORT_RELEVANCE -> if (relevance) StreamSort.RELEVANCE else StreamSort.VIEWER_COUNT
+                StreamsSortDialog.SORT_VIEWERS -> StreamSort.VIEWER_COUNT
+                StreamsSortDialog.SORT_VIEWERS_ASC -> StreamSort.VIEWER_COUNT_ASC
+                StreamsSortDialog.RECENT -> StreamSort.RECENT
+                else -> StreamSort.VIEWER_COUNT
+            },
+            gqlLanguages = languages.ifEmpty { null }?.toList(),
+            gqlSort = when (sort) {
+                StreamsSortDialog.SORT_RELEVANCE -> if (relevance) "RELEVANCE" else "VIEWER_COUNT"
+                StreamsSortDialog.SORT_VIEWERS -> "VIEWER_COUNT"
+                StreamsSortDialog.SORT_VIEWERS_ASC -> "VIEWER_COUNT_ASC"
+                StreamsSortDialog.RECENT -> "RECENT"
+                else -> "VIEWER_COUNT"
+            },
+            tags = tags.ifEmpty { null }?.toList(),
+            // "Recommended for you": the token of the account and a device id, Twitch gives the order chosen for that user
+            gqlHeaders = if (relevance) TwitchApiHelper.getGQLRecommendationHeaders(applicationContext) else TwitchApiHelper.getGQLHeaders(applicationContext),
+            graphQLRepository = graphQLRepository,
+            helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext),
+            helixRepository = helixRepository,
+            enableIntegrity = applicationContext.prefs().getBoolean(C.ENABLE_INTEGRITY, false),
+            networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+        )
+    }
 
     suspend fun getGameSort(id: String): GameSort? {
         return gameSortRepository.getById(id)

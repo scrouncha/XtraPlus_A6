@@ -67,10 +67,11 @@ class FollowedChannelsFragment : PagedListFragment(), Scrollable, Sortable, Foll
                     R.string.sort_and_order,
                     getString(
                         when (viewModel.sort) {
+                            FollowedChannelsSortDialog.SORT_LIVE_FIRST -> R.string.sort_live_first
                             FollowedChannelsSortDialog.SORT_FOLLOWED_AT -> R.string.time_followed
                             FollowedChannelsSortDialog.SORT_ALPHABETICALLY -> R.string.alphabetically
                             FollowedChannelsSortDialog.SORT_LAST_BROADCAST -> R.string.last_broadcast
-                            else -> R.string.last_broadcast
+                            else -> R.string.sort_live_first
                         }
                     ),
                     getString(

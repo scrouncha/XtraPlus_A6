@@ -150,15 +150,15 @@ object TvMultiStreamGroups {
                         channelId = user.id,
                         channelLogin = login,
                         channelName = user.displayName ?: login,
-                        channelImageURL = user.profileImageURL?.toString(),
+                        channelImageURL = user.profileImageURL,
                         gameId = st.game?.id,
                         gameSlug = st.game?.slug,
                         gameName = st.game?.displayName,
                         title = st.broadcaster?.broadcastSettings?.title,
-                        thumbnailURL = st.previewImageURL?.toString(),
+                        thumbnailURL = st.previewImageURL,
                         createdAt = st.createdAt?.toString(),
                         viewerCount = st.viewersCount,
-                        tags = st.freeformTags?.mapNotNull { it?.name },
+                        tags = st.freeformTags?.mapNotNull { it.name },
                     )
                 }
                 map

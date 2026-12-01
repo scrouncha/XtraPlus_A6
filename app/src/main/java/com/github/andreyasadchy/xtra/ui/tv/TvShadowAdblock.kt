@@ -463,11 +463,11 @@ object TvShadowAdblock {
                     }
                     trimmed.startsWith("#EXT-X-MAP:") -> {
                         activeMapLine = absolutizeQuotedUri(trimmed, playlistUrl)
-                        curTags.add(activeMapLine!!)
+                        curTags.add(activeMapLine)
                     }
                     trimmed.startsWith("#EXT-X-KEY:") -> {
                         activeKeyLine = absolutizeQuotedUri(trimmed, playlistUrl)
-                        curTags.add(activeKeyLine!!)
+                        curTags.add(activeKeyLine)
                     }
                     trimmed.startsWith("#EXT-X-BYTERANGE:") -> {
                         curByteRange = trimmed
@@ -706,16 +706,6 @@ object TvShadowAdblock {
         return m?.groupValues?.get(1)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
     }
 
-    private fun stripAdDateRangeAttributes(line: String): String {
-        val prefix = "#EXT-X-DATERANGE:"
-        val attrs = splitAttributesRespectingQuotes(line.removePrefix(prefix))
-        val kept = attrs.filterNot { attr ->
-            val key = attr.substringBefore('=').trim()
-            key.startsWith("X-TV-TWITCH-AD-", ignoreCase = true)
-        }
-        return prefix + kept.joinToString(",")
-    }
-
     private fun splitAttributesRespectingQuotes(input: String): List<String> {
         val result = ArrayList<String>()
         val cur = StringBuilder()
@@ -741,7 +731,7 @@ object TvShadowAdblock {
         }
     }
 
-    private fun parseIsoMs(iso: String): Long? =
+    internal fun parseIsoMs(iso: String): Long? =
         runCatching { Instant.parse(iso).toEpochMilliseconds() }.getOrNull()
 
     // -------------------------------------------------------------------------
@@ -1058,7 +1048,7 @@ object TvShadowAdblock {
                     null
                 }
                 SpliceEvent(
-                    sourceBefore = prevSource ?: "none",
+                    sourceBefore = prevSource,
                     sourceAfter = sourceId,
                     lastServedPdtMs = prevLastStartMs,
                     lastServedEndMs = prevLastEndMs,
@@ -1334,18 +1324,18 @@ object TvShadowAdblock {
                 window.noteHoldPass(false)
                 val anchorToPrevious = window.isEmpty() && continuityFloor != null && continuityFloor.minEndMediaSequence > 0L
                 val shadowStartSeq = if (anchorToPrevious) {
-                    maxOf(continuityFloor!!.minMediaSequence, continuityFloor.minEndMediaSequence)
+                    maxOf(continuityFloor.minMediaSequence, continuityFloor.minEndMediaSequence)
                 } else {
-                    shadowPlaylist!!.mediaSequence
+                    shadowPlaylist.mediaSequence
                 }
                 val shadowStartDisc = if (anchorToPrevious) {
-                    maxOf(shadowPlaylist!!.discontinuitySequence, continuityFloor!!.minDiscontinuitySequenceForReset + 1L)
+                    maxOf(shadowPlaylist.discontinuitySequence, continuityFloor.minDiscontinuitySequenceForReset + 1L)
                 } else {
-                    shadowPlaylist!!.discontinuitySequence
+                    shadowPlaylist.discontinuitySequence
                 }
                 val ingestRes = window.ingest(
                     sourceId = "shadow@$shadowVariantUrl",
-                    segments = shadowPlaylist!!.segments,
+                    segments = shadowPlaylist.segments,
                     sourceMediaSequence = shadowStartSeq,
                     sourceDiscontinuitySequence = shadowStartDisc,
                     prefetches = emptyList(),
@@ -1388,7 +1378,7 @@ object TvShadowAdblock {
                 window.noteHoldPass(false)
                 val ingestRes = window.ingest(
                     sourceId = "shadow@$shadowVariantUrl",
-                    segments = shadowPlaylist!!.segments,
+                    segments = shadowPlaylist.segments,
                     sourceMediaSequence = shadowPlaylist.mediaSequence,
                     sourceDiscontinuitySequence = shadowPlaylist.discontinuitySequence,
                     prefetches = emptyList(),
@@ -1439,18 +1429,18 @@ object TvShadowAdblock {
             window.noteHoldPass(false)
             val anchorToPrevious = continuityFloor != null && continuityFloor.minEndMediaSequence > 0L
             val shadowStartSeq = if (anchorToPrevious) {
-                maxOf(continuityFloor!!.minMediaSequence, continuityFloor.minEndMediaSequence)
+                maxOf(continuityFloor.minMediaSequence, continuityFloor.minEndMediaSequence)
             } else {
-                shadowPlaylist!!.mediaSequence
+                shadowPlaylist.mediaSequence
             }
             val shadowStartDisc = if (anchorToPrevious) {
-                maxOf(shadowPlaylist!!.discontinuitySequence, continuityFloor!!.minDiscontinuitySequenceForReset + 1L)
+                maxOf(shadowPlaylist.discontinuitySequence, continuityFloor.minDiscontinuitySequenceForReset + 1L)
             } else {
-                shadowPlaylist!!.discontinuitySequence
+                shadowPlaylist.discontinuitySequence
             }
             val ingestRes = window.ingest(
                 sourceId = "shadow@$shadowVariantUrl",
-                segments = shadowPlaylist!!.segments,
+                segments = shadowPlaylist.segments,
                 sourceMediaSequence = shadowStartSeq,
                 sourceDiscontinuitySequence = shadowStartDisc,
                 prefetches = emptyList(),
@@ -1537,6 +1527,8 @@ object TvShadowAdblock {
         @Volatile var backoffUntilMs: Long = 0L
         @Volatile var lastQualityAlignMs: Long = 0L
         @Volatile var activeRollType: String? = null
+        @Volatile var activeAdInfo: ShadowAdInfo? = null
+        val adTimesCache = ConcurrentHashMap<String, Pair<Long, Long>>()
         @Volatile var inAdBreak: Boolean = false
         @Volatile var adBreakStartElapsedMs: Long = 0L
         @Volatile var adBreakMaxSuppressed: Int = 0
@@ -1565,6 +1557,8 @@ object TvShadowAdblock {
             refreshJob = null
             closeJob = null
             activeRollType = null
+            activeAdInfo = null
+            adTimesCache.clear()
             inAdBreak = false
             adBreakStartElapsedMs = 0L
             adBreakMaxSuppressed = 0
@@ -1578,6 +1572,127 @@ object TvShadowAdblock {
             shadowMasterFetchedAtMs = 0L
             synchronized(lock) { window.reset() }
         }
+    }
+
+    data class ShadowAdInfo(
+        val rollType: String?,
+        val position: Int,
+        val length: Int,
+        val startWallMs: Long?,
+        val endWallMs: Long?,
+        val sourceLabel: String?,
+    )
+
+    internal data class ParsedAdPod(
+        val id: String,
+        val rollType: String?,
+        val position: Int,
+        val length: Int,
+        val startWallMs: Long?,
+        val endWallMs: Long?,
+    )
+
+    private val DATERANGE_START_REGEX = Regex("""START-DATE="([^"]+)"""")
+    private val DATERANGE_ID_REGEX = Regex("""(?<![A-Z-])ID="([^"]+)"""")
+    private val DATERANGE_DURATION_REGEX = Regex("""(?<![A-Z-])DURATION=([\d.]+)""")
+    private val DATERANGE_PLANNED_DURATION_REGEX = Regex("""PLANNED-DURATION=([\d.]+)""")
+    private val DATERANGE_POS_REGEX = Regex("""X-TV-TWITCH-AD-POD-POSITION="?(\d+)""", RegexOption.IGNORE_CASE)
+    private val DATERANGE_LEN_REGEX = Regex("""X-TV-TWITCH-AD-POD-LENGTH="?(\d+)""", RegexOption.IGNORE_CASE)
+    private val DATERANGE_ROLL_REGEX = Regex("""X-TV-TWITCH-AD-ROLL-TYPE="?([A-Za-z]+)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Parses Twitch stitched ad-pod metadata (`#EXT-X-DATERANGE`) from a raw primary media playlist
+     * so Swap+ can display the same countdown and segmented progress bar as Classic Swap.
+     */
+    internal fun parseAdPodMetadata(
+        playlistText: String,
+        liveEdgeMs: Long?,
+        nowWallMs: Long = System.currentTimeMillis(),
+        adTimesCache: MutableMap<String, Pair<Long, Long>>? = null,
+    ): ParsedAdPod? {
+        var currentId: String? = null
+        var currentStart: Long? = null
+        var currentDuration: Double? = null
+        var currentPosition: Int? = null
+        var currentLength: Int? = null
+        var currentRoll: String? = null
+        var currentIsStitched = false
+
+        playlistText.lineSequence().forEach { rawLine ->
+            val tag = rawLine.trim()
+            if (tag.startsWith("#EXT-X-DATERANGE") &&
+                (tag.contains("stitched", ignoreCase = true) || tag.contains("X-TV-TWITCH-AD-", ignoreCase = true))
+            ) {
+                val isStitched = tag.contains("stitched", ignoreCase = true)
+                val start = DATERANGE_START_REGEX.find(tag)?.groupValues?.get(1)?.let { parseIsoMs(it) }
+                val duration = DATERANGE_DURATION_REGEX.find(tag)?.groupValues?.get(1)?.toDoubleOrNull()
+                    ?: DATERANGE_PLANNED_DURATION_REGEX.find(tag)?.groupValues?.get(1)?.toDoubleOrNull()
+                val position = DATERANGE_POS_REGEX.find(tag)?.groupValues?.get(1)?.toIntOrNull()
+                val length = DATERANGE_LEN_REGEX.find(tag)?.groupValues?.get(1)?.toIntOrNull()
+                val rawRoll = DATERANGE_ROLL_REGEX.find(tag)?.groupValues?.get(1)
+                val roll = when {
+                    rawRoll?.contains("pre", ignoreCase = true) == true -> "preroll"
+                    rawRoll?.contains("mid", ignoreCase = true) == true -> "midroll"
+                    else -> null
+                }
+                if (roll != null && currentRoll == null) {
+                    currentRoll = roll
+                }
+                // Secondary ad-tracking tags (e.g. twitch-ad-quartz) often lack DURATION/POD-LENGTH:
+                // never let them replace a stitched ad tag that carries real timing/pod info.
+                val hasTimingOrPod = duration != null || length != null || position != null
+                if (!isStitched && currentIsStitched && !hasTimingOrPod) {
+                    return@forEach
+                }
+                val preferOverCurrent = when {
+                    currentId == null -> true
+                    isStitched && !currentIsStitched -> true
+                    !isStitched && currentIsStitched -> false
+                    start != null && (currentStart == null || start > currentStart) -> hasTimingOrPod || currentDuration == null
+                    start == currentStart && currentDuration == null && duration != null -> true
+                    else -> false
+                }
+                if (preferOverCurrent) {
+                    currentId = DATERANGE_ID_REGEX.find(tag)?.groupValues?.get(1) ?: tag
+                    currentIsStitched = isStitched
+                    if (start != null) currentStart = start
+                    if (duration != null) currentDuration = duration
+                    if (position != null) currentPosition = position
+                    if (length != null) currentLength = length
+                    if (roll != null) currentRoll = roll
+                }
+            }
+        }
+
+        val id = currentId ?: return null
+        val position = currentPosition?.let { it + 1 } ?: 0
+        val length = currentLength?.takeIf { it > 0 } ?: 0
+        val start = currentStart
+        val duration = currentDuration
+        val times = if (start != null && duration != null && duration > 0.0) {
+            val compute = {
+                val elapsed = liveEdgeMs?.let { ((it - start) / 1000.0).coerceIn(0.0, duration) } ?: 0.0
+                val end = nowWallMs + ((duration - elapsed) * 1000.0).toLong()
+                (end - (duration * 1000.0).toLong()) to end
+            }
+            adTimesCache?.getOrPut(id, compute) ?: compute()
+        } else null
+
+        return ParsedAdPod(
+            id = id,
+            rollType = currentRoll,
+            position = position,
+            length = length,
+            startWallMs = times?.first,
+            endWallMs = times?.second,
+        )
+    }
+
+    internal fun formatShadowSourceLabel(shadowPlayerType: String?, height: Int?): String? {
+        val base = shadowPlayerType?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return height?.takeIf { it > 0 }?.let { "${it}p" }
+        val h = height?.takeIf { it > 0 }
+        return if (h != null) "$base · ${h}p" else base
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1597,6 +1712,12 @@ object TvShadowAdblock {
     fun activeRollType(channelLogin: String?): String? {
         val norm = channelLogin?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
         return channels[norm]?.activeRollType
+    }
+
+    /** Returns full ad-pod metadata (position, count, countdown, source) while Swap+ is covering an ad break. */
+    fun activeAdInfo(channelLogin: String?): ShadowAdInfo? {
+        val norm = channelLogin?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        return channels[norm]?.activeAdInfo
     }
 
     /** Step 1 + Step 2 on TV channel zap: schedule old channel close (2 min), reset & pre-warm new channel. */
@@ -1642,6 +1763,8 @@ object TvShadowAdblock {
         }
         state.inAdBreak = false
         state.activeRollType = null
+        state.activeAdInfo = null
+        state.adTimesCache.clear()
         synchronized(state.lock) {
             state.window.reset()
         }
@@ -2230,6 +2353,8 @@ object TvShadowAdblock {
                 }
             }
             state.activeRollType = null
+            state.activeAdInfo = null
+            state.adTimesCache.clear()
             state.inAdBreak = false
             onAdHandled?.invoke(false)
             return text
@@ -2288,6 +2413,26 @@ object TvShadowAdblock {
             } else {
                 ensureRefreshLoop(appCtx, state)
             }
+        } else {
+            val inShadowCooldown = synchronized(state.lock) {
+                state.window.activeSourceId?.startsWith("shadow@") == true &&
+                    (state.window.consecutiveCleanPrimary + 1) < CLEAN_STREAK_TO_RETURN
+            }
+            if (inShadowCooldown && state.shadowVariantUrl != null) {
+                val now = SystemClock.elapsedRealtime()
+                val lastContentEndMs = synchronized(state.lock) { state.window.lastServedEndMs }
+                val shadowLastPdtMs = state.shadowParsed?.segments?.lastOrNull()?.pdtMs
+                val shadowLagsLiveEdge = lastContentEndMs != null &&
+                    shadowLastPdtMs != null &&
+                    shadowLastPdtMs < lastContentEndMs - 500L
+                val needsFastRefresh = (now - state.shadowFetchedAtMs) >= SHADOW_STALE_ON_AD_MS ||
+                    (shadowLagsLiveEdge && (now - state.shadowFetchedAtMs) >= 200L)
+                if (needsFastRefresh) {
+                    runBlocking {
+                        refreshShadowVariantNow(appCtx, state)
+                    }
+                }
+            }
         }
 
         val result = synchronized(state.lock) {
@@ -2333,15 +2478,21 @@ object TvShadowAdblock {
                 state.adBreakStartElapsedMs = nowElapsed
                 state.adBreakMaxSuppressed = result.adSegmentsSuppressed
                 state.adBreakStartSplices = state.window.spliceCount
+                state.adTimesCache.clear()
             } else if (result.adSegmentsSuppressed > state.adBreakMaxSuppressed) {
                 state.adBreakMaxSuppressed = result.adSegmentsSuppressed
             }
+            val liveEdgeMs = parsed.segments.lastOrNull()?.let { seg ->
+                seg.pdtMs?.plus((seg.durationSec * 1000.0).toLong())
+            }
+            val parsedPod = parseAdPodMetadata(
+                playlistText = text,
+                liveEdgeMs = liveEdgeMs,
+                adTimesCache = state.adTimesCache,
+            )
             if (state.activeRollType == null || hasAd) {
-                val rollTag = Regex("""X-TV-TWITCH-AD-ROLL-TYPE="?([A-Za-z]+)""", RegexOption.IGNORE_CASE)
-                    .find(text)?.groupValues?.get(1)
                 val roll = when {
-                    rollTag?.contains("pre", ignoreCase = true) == true -> "preroll"
-                    rollTag?.contains("mid", ignoreCase = true) == true -> "midroll"
+                    parsedPod?.rollType != null -> parsedPod.rollType
                     state.activeRollType != null -> state.activeRollType
                     isInitialPlaylist -> "preroll"
                     else -> "midroll"
@@ -2349,6 +2500,19 @@ object TvShadowAdblock {
                 state.activeRollType = roll
                 state.adBreakRollType = roll
             }
+            val prevInfo = state.activeAdInfo
+            val sourceLabel = formatShadowSourceLabel(
+                state.shadowPlayerType,
+                state.shadowVariantMeta?.height ?: state.targetHeight.takeIf { it > 0 },
+            ) ?: prevInfo?.sourceLabel
+            state.activeAdInfo = ShadowAdInfo(
+                rollType = state.activeRollType ?: parsedPod?.rollType,
+                position = parsedPod?.position?.takeIf { it > 0 } ?: prevInfo?.position ?: 0,
+                length = parsedPod?.length?.takeIf { it > 0 } ?: prevInfo?.length ?: 0,
+                startWallMs = parsedPod?.startWallMs ?: prevInfo?.startWallMs,
+                endWallMs = parsedPod?.endWallMs ?: prevInfo?.endWallMs,
+                sourceLabel = sourceLabel,
+            )
         } else {
             if (state.inAdBreak) {
                 val durMs = (nowElapsed - state.adBreakStartElapsedMs).coerceAtLeast(0L)
@@ -2368,6 +2532,8 @@ object TvShadowAdblock {
                 state.adBreakRollType = null
             }
             state.activeRollType = null
+            state.activeAdInfo = null
+            state.adTimesCache.clear()
         }
         onAdHandled?.invoke(adBadgeActive)
         if (hasAd) {

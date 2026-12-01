@@ -37,17 +37,15 @@ class IntegrityDialog : DialogFragment() {
         listener = parentFragment as? Listener
     }
 
+    private var captured = false
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         _binding = DialogIntegrityBinding.inflate(layoutInflater)
         val context = requireContext()
         val builder = context.getAlertDialogBuilder()
             .setView(binding.root)
-        CookieManager.getInstance().removeAllCookies(null)
-        val token = TwitchApiHelper.getGQLHeaders(context, true)[C.HEADER_TOKEN]?.removePrefix("OAuth ")
-        if (!token.isNullOrBlank()) {
-            CookieManager.getInstance().setCookie("https://www.twitch.tv", "auth-token=$token")
-        }
+        val token = TwitchApiHelper.getGQLAccountHeaders(context)[C.HEADER_TOKEN]?.removePrefix("OAuth ")
         with(binding.webView) {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -59,29 +57,53 @@ class IntegrityDialog : DialogFragment() {
             webViewClient = object : WebViewClientCompat() {
 
                 override fun shouldInterceptRequest(view: WebView, webViewRequest: WebResourceRequest): WebResourceResponse? {
-                    if (!webViewRequest.requestHeaders.entries.find { it.key.equals("Client-Integrity", true) }?.value.isNullOrBlank()) {
-                        context.tokenPrefs().edit {
-                            putLong(C.INTEGRITY_EXPIRATION, System.currentTimeMillis() + 57600000)
-                            putString(C.GQL_HEADERS, JSONObject(
-                                if (context.prefs().getBoolean(C.GET_ALL_GQL_HEADERS, false)) {
-                                    webViewRequest.requestHeaders
-                                } else {
-                                    webViewRequest.requestHeaders.filterKeys {
-                                        it.equals(C.HEADER_TOKEN, true) ||
-                                                it.equals(C.HEADER_CLIENT_ID, true) ||
-                                                it.equals("Client-Integrity", true) ||
-                                                it.equals("X-Device-Id", true)
+                    if (!captured && webViewRequest.url.host == "gql.twitch.tv") {
+                        val integrityVal = webViewRequest.requestHeaders.entries.find {
+                            it.key.equals("Client-Integrity", true) && !it.value.equals("undefined", true)
+                        }?.value
+                        val authVal = webViewRequest.requestHeaders.entries.find {
+                            it.key.equals(C.HEADER_TOKEN, true) && !it.value.equals("undefined", true)
+                        }?.value
+                        if (!integrityVal.isNullOrBlank() && (token.isNullOrBlank() || !authVal.isNullOrBlank())) {
+                            captured = true
+                            context.tokenPrefs().edit {
+                                putLong(C.INTEGRITY_EXPIRATION, System.currentTimeMillis() + 57600000)
+                                putString(C.GQL_HEADERS, JSONObject(
+                                    if (context.prefs().getBoolean(C.GET_ALL_GQL_HEADERS, false)) {
+                                        webViewRequest.requestHeaders
+                                    } else {
+                                        webViewRequest.requestHeaders.filterKeys {
+                                            it.equals(C.HEADER_TOKEN, true) ||
+                                                    it.equals(C.HEADER_CLIENT_ID, true) ||
+                                                    it.equals("Client-Integrity", true) ||
+                                                    it.equals("X-Device-Id", true)
+                                        }
                                     }
+                                ).toString())
+                            }
+                            com.github.andreyasadchy.xtra.ui.tv.TvAccounts.syncCurrentFromPrefs(context)
+                            view.post {
+                                if (isAdded) {
+                                    listener?.onIntegrityTokenLoaded(arguments?.getString(KEY_CALLBACK))
+                                    dismissAllowingStateLoss()
                                 }
-                            ).toString())
+                            }
                         }
-                        listener?.onIntegrityTokenLoaded(requireArguments().getString(KEY_CALLBACK))
-                        dismiss()
                     }
                     return super.shouldInterceptRequest(view, webViewRequest)
                 }
             }
-            loadUrl("https://www.twitch.tv/login")
+            val cookieManager = CookieManager.getInstance()
+            val targetUrl = if (!token.isNullOrBlank()) "https://www.twitch.tv/" else "https://www.twitch.tv/login"
+            cookieManager.removeAllCookies {
+                if (_binding != null) {
+                    if (!token.isNullOrBlank()) {
+                        cookieManager.setCookie("https://www.twitch.tv", "auth-token=$token; Domain=.twitch.tv; Path=/; Secure")
+                    }
+                    cookieManager.flush()
+                    loadUrl(targetUrl)
+                }
+            }
         }
         return builder.create()
     }

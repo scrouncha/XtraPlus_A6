@@ -1,17 +1,19 @@
-# XtraPlus 1.4.9.2
+# XtraPlus 1.4.9.8
 
-### New Features
-- **TV Chat Scrolling**: Scroll through previous chat messages with the remote control from the TV Chat panel or via a customizable remote shortcut. Auto-scroll pauses while reading older messages and resumes when returning to the latest message or exiting.
-- **More Proxy Protocols (HTTP, HTTPS, SOCKS4 & SOCKS5)**: Stream proxies now support `https://`, `socks5://` / `socks://`, and `socks4://` in addition to HTTP — making self-hosted and VPN-provided proxies (such as Mullvad) easy to configure.
-- **Optional Stream Language Badge**: Display a small language badge with a mini flag indicator (`EN`, `FR`, `DE`, …) on stream thumbnails (off by default — enable in *Interface → Customization* on TV or *Settings → Interface* on Mobile).
+### Performance & Memory Optimization
+- **Smoother Android TV Home Scrolling**:
+  - Replaced real-time GPU blur passes on ongoing/missing VOD thumbnails on TV Home with a pre-blurred, Coil-cached placeholder so scrolling rows with recent VODs stays smooth even on entry-level Android TV boxes.
+  - Added bounded Coil image decode sizes across TV Home avatars, stream/VOD/clip thumbnails, and category covers to reduce Bitmap RAM usage on 1.5–2 GB TV devices while keeping crisp 1080p/4K visuals.
+- **Smoother Swap+ & Live Sync Transitions**:
+  - Tuned the *Sync to live* buffer margin (4s with Swap+, 2.5s on standard HLS) and kept Swap+ shadow refreshes active through the end-of-ad handoff so catching up to live keeps extra headroom for seamless transitions.
+- **Cleaner Background VOD History Sync**:
+  - Unified mobile and settings VOD history sync calls onto the shared supervised IO coroutine scope, eliminating ad-hoc background scopes on resume and toggle changes.
 
-### Improvements & Fixes
-- **Clearer Adblock Descriptions (TV & Mobile)**: Removed the "Experimental" label from **Swap+** and **VOD**, clarified that **Swap** drops to 360p during ads and supports **1440p** (along with **VOD**), and noted that **Swap+** runs up to **1080p** (and uses Swap in Multi-Stream & PiP on TV).
-- **Smoother & More Reliable Swap+**: Fixed cases where opening a 1440p channel with **Swap+** could fall back to classic Swap on the first pre-roll, and improved mid-roll ad-break transitions to prevent audio/video hiccups, repeats, and stream restarts.
-- **TV Voice Input Focus**: After dictating a chat message with the microphone, focus now moves automatically to the **Send** button so pressing OK sends the message instead of re-recording.
-- **Fire TV On-Screen Keyboard**: Pressing Next, Done, or Back on the Fire TV keyboard now closes the keyboard and keeps your text instead of sending the message automatically.
-- **TV Proxy Settings Navigation**: Fixed D-pad navigation in the Proxy settings screen so you can move freely between **+ Add**, existing proxies, and the edit/delete buttons.
-- **Mobile UI Settings Restored**: Restored the **Show tags** toggle and other classic display toggles under *Settings → Interface* on Mobile (kept cleanly hidden on Android TV).
+### Maintenance & Codebase Quality
+- **Dead Code & Compiler Warning Cleanup**:
+  - Removed obsolete legacy helpers and eliminated over 85% of Kotlin compiler warnings across the codebase with zero functional changes.
+- **Modular Codebase Structure**:
+  - Split the three largest UI modules (`MobileBottomSheets`, `TvWallpaper`, and `TvHomeScreen`) into smaller, focused files while preserving 100% of existing behavior and public APIs.
 
 ### Install
-Download the 1.4.9.2 APK below and install it over the previous version — your settings and account are kept.
+Download the 1.4.9.8 APK below and install it over the previous version — your settings and account are kept.

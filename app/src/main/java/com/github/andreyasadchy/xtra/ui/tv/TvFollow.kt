@@ -17,7 +17,7 @@ object TvFollow {
 
     private fun useAccount(context: Context, channelId: String): Boolean {
         val setting = context.prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0
-        return setting == 0 && !TwitchApiHelper.getGQLHeaders(context, true)[C.HEADER_TOKEN].isNullOrBlank() &&
+        return setting == 0 && !TwitchApiHelper.getGQLAccountHeaders(context)[C.HEADER_TOKEN].isNullOrBlank() &&
                 context.tokenPrefs().getString(C.USER_ID, null) != channelId
     }
 
@@ -40,7 +40,7 @@ object TvFollow {
             try {
                 val self = module.graphQLRepository.loadQueryFollowingUser(
                     networkLibrary = networkLibrary,
-                    headers = TwitchApiHelper.getGQLHeaders(context, true),
+                    headers = TwitchApiHelper.getGQLAccountHeaders(context),
                     id = channelId,
                     login = null,
                 ).data?.user?.self
@@ -68,7 +68,7 @@ object TvFollow {
         return try {
             if (useAccount(context, channelId)) {
                 val networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP)
-                val headers = TwitchApiHelper.getGQLHeaders(context, true)
+                val headers = TwitchApiHelper.getGQLAccountMutationHeaders(context)
                 val err = if (follow) {
                     module.graphQLRepository.loadFollowUser(
                         networkLibrary,
@@ -110,7 +110,7 @@ object TvFollow {
 
     private fun useAccountForGame(context: Context): Boolean {
         val setting = context.prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0
-        return setting == 0 && !TwitchApiHelper.getGQLHeaders(context, true)[C.HEADER_TOKEN].isNullOrBlank()
+        return setting == 0 && !TwitchApiHelper.getGQLAccountHeaders(context)[C.HEADER_TOKEN].isNullOrBlank()
     }
 
     private suspend fun resolveGameId(context: Context, game: com.github.andreyasadchy.xtra.model.ui.Game): String? {
@@ -149,7 +149,7 @@ object TvFollow {
             val networkLibrary = context.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
             val followedAt = module.graphQLRepository.loadQueryFollowingGame(
                 networkLibrary = networkLibrary,
-                headers = TwitchApiHelper.getGQLHeaders(context, true),
+                headers = TwitchApiHelper.getGQLAccountHeaders(context),
                 id = gameId,
             ).data?.game?.self?.follow?.followedAt
             followedAt != null
@@ -177,7 +177,7 @@ object TvFollow {
         return try {
             if (follow) {
                 if (useAccountForGame(appContext)) {
-                    val headers = TwitchApiHelper.getGQLHeaders(appContext, true)
+                    val headers = TwitchApiHelper.getGQLAccountMutationHeaders(appContext)
                     val err = module.graphQLRepository.loadFollowGame(networkLibrary, headers, gameId)
                         .errors?.firstOrNull()?.message
                     if (!err.isNullOrBlank()) {
@@ -240,7 +240,7 @@ object TvFollow {
                     hadLocal = true
                 }
                 if (useAccountForGame(appContext)) {
-                    val headers = TwitchApiHelper.getGQLHeaders(appContext, true)
+                    val headers = TwitchApiHelper.getGQLAccountMutationHeaders(appContext)
                     val err = module.graphQLRepository.loadUnfollowGame(networkLibrary, headers, gameId)
                         .errors?.firstOrNull()?.message
                     if (!err.isNullOrBlank() && !hadLocal) {

@@ -114,6 +114,7 @@
     <string name="time_followed">Time followed</string>
     <string name="alphabetically">Alphabetically</string>
     <string name="last_broadcast">Last broadcast</string>
+    <string name="sort_live_first">البث المباشر أولاً</string>
     <string name="order">Order</string>
     <string name="descending">Descending</string>
     <string name="ascending">Ascending</string>
@@ -319,7 +320,7 @@
     <string name="handle_audio_becoming_noisy">Pause when headphones are disconnected</string>
     <string name="proxy_playback_access_token">Proxy playback access token</string>
     <string name="proxy_multivariant_playlist">Proxy multivariant playlist</string>
-    <string name="proxy_media_playlist">Proxy media playlist if ads are detected</string>
+    <string name="proxy_media_playlist">بروكسي قائمة تشغيل الوسائط</string>
     <string name="proxy_host">Host</string>
     <string name="proxy_port">Port</string>
     <string name="proxy_user">Username</string>
@@ -446,7 +447,11 @@
     <string name="minimize">Minimize</string>
     <string name="player_menu_settings">Player menu settings</string>
     <string name="chapters">Chapters</string>
-    <string name="seek_to_live">Seek to live</string>
+    <string name="seek_to_live">مزامنة مع البث المباشر</string>
+    <string name="seek_to_live_summary">يعرض زمن تأخير البث المباشر على شارة قابلة للنقر للعودة إلى أقرب نقطة من البث المباشر</string>
+    <string name="synced_to_live">تمت المزامنة مع البث المباشر</string>
+    <string name="already_at_live_edge">أنت بالفعل في أقرب نقطة للبث المباشر</string>
+    <string name="sync_to_live_ad_unavailable">المزامنة غير متاحة أثناء الإعلان</string>
     <string name="audio_compressor">Audio compressor</string>
     <string name="subtitles">Subtitles</string>
     <string name="chat_input_toggle">Chat input toggle</string>
@@ -597,7 +602,7 @@
     <string name="tv_live">مباشر</string>
     <string name="tv_stats_for_nerds">إحصاءات للمهتمين</string>
     <string name="tv_reload">إعادة التحميل</string>
-    <string name="tv_go_to_live">الانتقال إلى البث المباشر</string>
+    <string name="tv_go_to_live">مزامنة مع البث المباشر</string>
     <string name="tv_more">المزيد</string>
     <string name="tv_aspect_ratio">نسبة العرض إلى الارتفاع</string>
     <string name="tv_write_message">الكتابة في الدردشة</string>
@@ -932,7 +937,7 @@
     <string name="tv_proxy_mode_always">دائمًا</string>
     <string name="tv_proxy_mode_ads">أثناء الإعلانات</string>
     <string name="tv_proxies_1440p">البروكسيات العامة تتوقف عند 1080p. للحصول على 1440p استخدم بروكسيًا يبثّه، أو اختر \"أثناء الإعلانات\" لتحصل عليه خارج الإعلانات.</string>
-    <string name="tv_adblock_summary_1440p">ينتقل مؤقتًا إلى 360p أثناء الإعلانات ثم يعود إلى الجودة الكاملة (يدعم 1440p).</string>
+    <string name="tv_adblock_summary_1440p">ينتقل إلى 360p أثناء الإعلانات مع تقطعات قصيرة في البث، ثم يستعيد الجودة الكاملة (يدعم 1440p).</string>
     <string name="tv_chat_sub_prime">Prime</string>
     <string name="tv_chat_sub_tier">المستوى %1$d</string>
     <string name="tv_chat_sub">اشترك %1$s</string>
@@ -1498,10 +1503,10 @@
     <string name="tv_chat_qr_regenerate">إعادة إنشاء رابط QR</string>
     <string name="tv_chat_qr_regenerated">تم إنشاء رابط QR جديد — تم فصل الأجهزة السابقة</string>
     <string name="tv_chat_qr_reconnect">إعادة الاتصال</string>
-    <string name="tv_adblock_swap_desc">ينخفض إلى 360p أثناء الإعلانات. يدعم 1440p.</string>
+    <string name="tv_adblock_swap_desc">ينخفض إلى 360p مع تقطعات أثناء الإعلانات. يدعم 1440p.</string>
     <string name="tv_adblock_swap_plus_title">Adblock (Swap+)</string>
-    <string name="tv_adblock_swap_plus_desc">بدون تقطيع، حتى 1080p فقط (لا يدعم 1440p). يستخدم Swap في البث المتعدد وPiP.</string>
-    <string name="tv_adblock_swap_plus_summary">يستبدل الإعلانات بسلاسة دون توقف أو انخفاض إلى 360p. بحد أقصى 1080p (لا يدعم 1440p). في البث المتعدد وPiP يتم استخدام Swap.</string>
+    <string name="tv_adblock_swap_plus_desc">بث سلس بدقة 1080p حتى أثناء الإعلانات (بدون 1440p). يستخدم Swap في البث المتعدد وPiP.</string>
+    <string name="tv_adblock_swap_plus_summary">يحافظ على سلاسة البث وجودة 1080p أثناء الفواصل الإعلانية دون انقطاع أو هبوط إلى 360p (لا يدعم 1440p). يستخدم Swap في البث المتعدد وPiP.</string>
     <string name="tv_adblock_vod_desc">تأخير ~30 ثانية بدون إعلانات. يدعم 1440p (يتطلب VODs).</string>
     <string name="tv_vod_audio_recovery">استعادة صوت VOD المكتوم</string>
     <string name="tv_vod_audio_recovery_summary">يحاول استعادة الصوت المكتوم بسبب DMCA في VOD والرجوع المباشر DVR وAdblock (VOD) إذا كان الصوت الأصلي لا يزال متوفراً على Twitch (غير مضمون بنسبة 100% حسب كل VOD). يعرض مقاطع خضراء (مستعادة) وحمراء (مكتومة) على الشريط.</string>
@@ -1549,8 +1554,8 @@
     <string name="interface_mode_tv">التلفاز</string>
     <string name="interface_mode_mobile">الهاتف</string>
     <string name="mobile_accent_color_title">لون التمييز</string>
-    <string name="mobile_adblock_swap_plus_desc">بث سلس حتى 1080p كحد أقصى (لا يدعم 1440p).</string>
-    <string name="mobile_adblock_swap_plus_summary">يستبدل الإعلانات بسلاسة دون توقف أو انخفاض إلى 360p. بحد أقصى 1080p (لا يدعم 1440p).</string>
+    <string name="mobile_adblock_swap_plus_desc">بث سلس بدقة 1080p حتى أثناء الإعلانات (لا يدعم 1440p).</string>
+    <string name="mobile_adblock_swap_plus_summary">يحافظ على سلاسة البث وجودة 1080p أثناء الفواصل الإعلانية دون انقطاع أو هبوط إلى 360p (لا يدعم 1440p).</string>
     <string name="mobile_adblock_vod_desc">تأخير ~30 ثانية بدون إعلانات. يدعم 1440p (يتطلب VODs).</string>
     <string name="mobile_adblock_vod_summary">يشغّل البث المباشر عبر فيديو VOD النشط (تأخير ~30 ثانية) بدون إعلانات. يدعم 1440p (يتطلب تفعيل VODs في القناة).</string>
     <string name="proxy_protocol">البروتوكول</string>
@@ -1558,6 +1563,8 @@
     <string name="show_stream_language">إظهار لغة البث</string>
     <string name="show_stream_language_summary">عرض شارة صغيرة لرمز اللغة على صور البث المصغرة</string>
     <string name="tv_remote_action_scroll_chat">تمرير الدردشة</string>
+    <string name="tv_remote_action_chat_qr">الدردشة على الهاتف (QR)</string>
     <string name="tv_chat_scroll_hint_paused">الدردشة متوقفة · ▲▼ تمرير · OK الأحدث · رجوع خروج</string>
     <string name="tv_chat_scroll_hint_live">دردشة مباشرة · ▲▼ تمرير · رجوع خروج</string>
+    <string name="use_gql_recent_messages">تحميل الرسائل الأخيرة من Twitch عند تسجيل الدخول</string>
 </resources>

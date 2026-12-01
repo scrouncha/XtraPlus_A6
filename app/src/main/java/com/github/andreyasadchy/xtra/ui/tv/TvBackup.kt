@@ -1235,7 +1235,7 @@ object TvBackup {
                         val uploaded = handleImportClient(client, appContext)
                         if (uploaded != null) {
                             withContext(Dispatchers.Main) {
-                                runCatching { dialogRef?.dismiss() }
+                                runCatching { dialogRef.dismiss() }
                             }
                             if (!applyBackupBytes(appContext, uploaded)) {
                                 withContext(Dispatchers.Main) {

@@ -113,7 +113,7 @@ class TvLiveAlerts(private val activity: MainActivity, private val container: Vi
         val started = if (fresh) {
             streams.filter { stream ->
                 val login = stream.channelLogin?.lowercase() ?: return@filter false
-                login !in previous!! && login != watched && seen[login]?.let { now - it < REANNOUNCE_AFTER } != true
+                login !in previous && login != watched && seen[login]?.let { now - it < REANNOUNCE_AFTER } != true
             }
         } else emptyList()
         logins.forEach { seen[it] = now }
@@ -134,7 +134,7 @@ class TvLiveAlerts(private val activity: MainActivity, private val container: Vi
             (FollowedStreamsDataSource(
                 userId = activity.tokenPrefs().getString(C.USER_ID, null),
                 localChannelFollowsRepository = module.localChannelFollowsRepository,
-                gqlHeaders = TwitchApiHelper.getGQLHeaders(activity, true),
+                gqlHeaders = TwitchApiHelper.getGQLAccountHeaders(activity),
                 graphQLRepository = module.graphQLRepository,
                 helixHeaders = TwitchApiHelper.getHelixHeaders(activity),
                 helixRepository = module.helixRepository,
