@@ -97,12 +97,12 @@ class PlayerRepository(
     private val helixRepository: HelixRepository,
 ) {
 
-    suspend fun loadStreamPlaylistUrl(context: Context, networkLibrary: String?, gqlHeaders: Map<String, String>, channelLogin: String, platform: String?, playerType: String?, supportedCodecs: String?, proxyPlaybackAccessToken: Boolean, proxyHost: String?, proxyPort: Int?, proxyUser: String?, proxyPassword: String?, proxyTimeout: Int?, enableIntegrity: Boolean): String = withContext(Dispatchers.IO) {
+    suspend fun loadStreamPlaylistUrl(context: Context, networkLibrary: String?, gqlHeaders: Map<String, String>, channelLogin: String, platform: String?, playerType: String?, supportedCodecs: String?, proxyPlaybackAccessToken: Boolean, proxyHost: String?, proxyPort: Int?, proxyUser: String?, proxyPassword: String?, proxyTimeout: Int?, enableIntegrity: Boolean, deviceIdOverride: String? = null): String = withContext(Dispatchers.IO) {
         val platform = platform?.takeIf { it.isNotBlank() } ?: "web"
         val playerType = playerType?.takeIf { it.isNotBlank() } ?: "site"
-        val accessToken = loadStreamPlaybackAccessToken(context, networkLibrary, gqlHeaders, channelLogin, platform, playerType, proxyPlaybackAccessToken, proxyHost, proxyPort, proxyUser, proxyPassword, proxyTimeout, enableIntegrity).let { token ->
+        val accessToken = loadStreamPlaybackAccessToken(context, networkLibrary, gqlHeaders, channelLogin, platform, playerType, proxyPlaybackAccessToken, proxyHost, proxyPort, proxyUser, proxyPassword, proxyTimeout, enableIntegrity, deviceIdOverride).let { token ->
             if (token.second?.contains("\"forbidden\":true") == true && !gqlHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
-                loadStreamPlaybackAccessToken(context, networkLibrary, gqlHeaders.filterNot { it.key == C.HEADER_TOKEN }, channelLogin, platform, playerType, proxyPlaybackAccessToken, proxyHost, proxyPort, proxyUser, proxyPassword, proxyTimeout, enableIntegrity)
+                loadStreamPlaybackAccessToken(context, networkLibrary, gqlHeaders.filterNot { it.key == C.HEADER_TOKEN }, channelLogin, platform, playerType, proxyPlaybackAccessToken, proxyHost, proxyPort, proxyUser, proxyPassword, proxyTimeout, enableIntegrity, deviceIdOverride)
             } else token
         }
         val signature = accessToken.first
@@ -124,14 +124,12 @@ class PlayerRepository(
         }.build().toString()
     }
 
-    private suspend fun loadStreamPlaybackAccessToken(context: Context, networkLibrary: String?, gqlHeaders: Map<String, String>, channelLogin: String, platform: String, playerType: String, proxyPlaybackAccessToken: Boolean, proxyHost: String?, proxyPort: Int?, proxyUser: String?, proxyPassword: String?, proxyTimeout: Int?, enableIntegrity: Boolean): Pair<String?, String?> = withContext(Dispatchers.IO) {
-        val accessTokenHeaders = if (enableIntegrity) {
-            gqlHeaders
-        } else {
-            gqlHeaders.toMutableMap().apply {
-                put("X-Device-Id", Uuid.random().toHexString())
-            }
-        }
+    private suspend fun loadStreamPlaybackAccessToken(context: Context, networkLibrary: String?, gqlHeaders: Map<String, String>, channelLogin: String, platform: String, playerType: String, proxyPlaybackAccessToken: Boolean, proxyHost: String?, proxyPort: Int?, proxyUser: String?, proxyPassword: String?, proxyTimeout: Int?, enableIntegrity: Boolean, deviceIdOverride: String? = null): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        val accessTokenHeaders = resolveStreamAccessTokenHeaders(
+            gqlHeaders = gqlHeaders,
+            enableIntegrity = enableIntegrity,
+            deviceIdOverride = deviceIdOverride,
+        )
         val url = "https://gql.twitch.tv/gql"
         val proxyRequestHeaders = accessTokenHeaders.filterKeys { it == C.HEADER_CLIENT_ID || it == "X-Device-Id" }
         try {
@@ -2127,6 +2125,22 @@ class PlayerRepository(
             }
             prefs.edit().putBoolean("video_swap_v3_pbp_thunderdome", true).apply()
         }
+        if (!prefs.getBoolean("video_swap_v5_vaft_2026", false)) {
+            val current = videoSwapDao.getAll()
+            val missingExtra = DEFAULT_VIDEO_SWAP.filter { (platform, playerType) ->
+                current.none { it.platform == platform && it.playerType == playerType }
+            }
+            if (missingExtra.isNotEmpty()) {
+                val start = (current.maxOfOrNull { it.position } ?: -1) + 1
+                videoSwapDao.insertList(
+                    missingExtra.mapIndexed { index, (platform, playerType) ->
+                        VideoSwap(platform, playerType, start + index)
+                    }
+                )
+                changed = true
+            }
+            prefs.edit().putBoolean("video_swap_v5_vaft_2026", true).apply()
+        }
         if (changed) videoSwapDao.getAll() else items
     }
 
@@ -2191,9 +2205,35 @@ class PlayerRepository(
     }
 
     companion object {
+        /**
+         * Resolves final GQL headers for `streamPlaybackAccessToken`:
+         * - Primary live stream (`deviceIdOverride == null`, `enableIntegrity == false`): omits random `X-Device-Id`
+         *   (matching XtraPlus-Desktop so each channel open does not look like a brand-new unknown device).
+         * - Anonymous backup probes (`deviceIdOverride != null`): attaches the stable session-scoped anonymous
+         *   `X-Device-Id` (VAFT `SignedOutDeviceID` parity).
+         */
+        internal fun resolveStreamAccessTokenHeaders(
+            gqlHeaders: Map<String, String>,
+            enableIntegrity: Boolean,
+            deviceIdOverride: String?,
+        ): Map<String, String> = when {
+            enableIntegrity -> gqlHeaders
+            !deviceIdOverride.isNullOrBlank() -> gqlHeaders.toMutableMap().apply {
+                put("X-Device-Id", deviceIdOverride)
+            }
+            else -> gqlHeaders
+        }
+
         // autoplay first: with it last, the ads played while embed and popout were tried
         val DEFAULT_VIDEO_SWAP = listOf(
             "android" to "autoplay",
+            "web" to "frontpage",
+            "web" to "site",
+            "ios" to "site",
+            "ps5" to "site",
+            "web" to "channel_home_live",
+            "web" to "dashboard",
+            "web" to "mobile_web",
             "web" to "picture-by-picture",
             "web" to "embed",
             "web" to "thunderdome",

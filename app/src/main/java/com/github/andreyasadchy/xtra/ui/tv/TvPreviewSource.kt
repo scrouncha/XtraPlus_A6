@@ -9,32 +9,56 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.player.lowlatency.OkHttpDataSource
+import com.github.andreyasadchy.xtra.ui.player.ExoPlayerService
 import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.NetworkUtils.executeAsync
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
+import com.github.andreyasadchy.xtra.util.tokenPrefs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.CookieJar
+import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Playlist of the live previews: like the VAFT userscript, the player types that get fewer ads are tried first
- * and the first one without an ad playing is used.
+ * Playlist resolver and lightweight player for TV live previews (Home, Following, PiP) and MultiStream backups:
+ * - Tries connected `web/popout` over OkHttp first (matching XtraPlus Desktop & main stream startup: ~300 ms,
+ *   zero double `usher.ttvnw.net` fetch, and avoids anonymous-only IP ad bursts).
+ * - Verifies the exact target video variant (`360p`/`160p`/`480p`) directly and passes that verified media URL to
+ *   ExoPlayer instead of re-querying a multivariant playlist.
+ * - Falls back to fast anonymous probing (1st alone, then pairs of 2, short timeout) over stateless OkHttp without
+ *   touching public HLS proxies during browsing.
  */
 object TvPreviewSource {
 
-    // autoplay first: the player type of the previews on the website, it starts fast in low quality
-    private val PLAYER_TYPES = listOf(
-        "android" to "autoplay",
-        "web" to "picture-by-picture",
-        "web" to "embed",
-        "web" to "thunderdome",
-        "web" to "popout",
-        "web" to "site",
+    private const val PREVIEW_PROBE_TIMEOUT_MS = 2_200L
+    private const val BACKUP_PROBE_TIMEOUT_MS = 2_600L
+
+    /** Top fast direct anonymous candidates for live previews (never touches public HLS proxies while browsing). */
+    internal val PREVIEW_ANONYMOUS_CANDIDATES: List<TvAdblockBackupPolicy.BackupCandidate> = listOf(
+        TvAdblockBackupPolicy.BackupCandidate(
+            platform = "android",
+            playerType = "autoplay",
+            clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID,
+        ),
+        TvAdblockBackupPolicy.BackupCandidate("web", "frontpage"),
+        TvAdblockBackupPolicy.BackupCandidate("web", "site"),
+        TvAdblockBackupPolicy.BackupCandidate("ios", "site"),
+        TvAdblockBackupPolicy.BackupCandidate("ps5", "site"),
     )
 
     data class BackupPlaylist(
         val url: String,
+        val adFree: Boolean,
+    )
+
+    private data class ProbedVariant(
+        val variantUrl: String,
         val adFree: Boolean,
     )
 
@@ -102,8 +126,38 @@ object TvPreviewSource {
     }
 
     /**
+     * Picks the best playable landscape video variant URL up to [maxHeight] (ignoring portrait and `audio_only`
+     * renditions). Returns [masterUrl] directly if [masterText] is already a media playlist.
+     */
+    internal fun pickPreviewVariantUrl(
+        masterUrl: String,
+        masterText: String,
+        maxHeight: Int? = 360,
+    ): String? = ExoPlayerService.pickClassicSwapVariantUrl(
+        masterUrl = masterUrl,
+        masterText = masterText,
+        maxHeight = maxHeight,
+    )
+
+    /**
+     * Builds the compact direct-only anonymous candidate list for live previews (zero public HLS proxies).
+     * Promotes a direct session winner if present, never a proxy winner.
+     */
+    internal fun buildPreviewAnonymousCandidates(
+        winnerKey: String? = null,
+        winnerIsProxy: Boolean = false,
+    ): List<TvAdblockBackupPolicy.BackupCandidate> {
+        if (winnerKey.isNullOrBlank() || winnerIsProxy) return PREVIEW_ANONYMOUS_CANDIDATES
+        return TvAdblockBackupPolicy.applyWinnerPriority(
+            candidates = PREVIEW_ANONYMOUS_CANDIDATES,
+            winnerKey = winnerKey,
+            winnerIsProxy = false,
+        )
+    }
+
+    /**
      * Player of the previews: 360p (or 160p on low-end TV boxes) with a 250 ms startup buffer, chunkless HLS
-     * preparation, and warm OkHttp connection reuse for fast first frame rendering.
+     * preparation, and stateless OkHttp playback for fast first frame rendering.
      */
     @OptIn(UnstableApi::class)
     fun createPlayer(context: Context): ExoPlayer {
@@ -119,7 +173,10 @@ object TvPreviewSource {
                 /* bufferForPlaybackAfterRebufferMs = */ 600,
             )
             .build()
-        val dataSourceFactory = OkHttpDataSource.Factory(app.xtraModule.okHttpClient.value, null, null, null, null) { false }
+        val statelessClient = app.xtraModule.okHttpClient.value.newBuilder()
+            .cookieJar(CookieJar.NO_COOKIES)
+            .build()
+        val dataSourceFactory = OkHttpDataSource.Factory(statelessClient, null, null, null, null) { false }
         val mediaSourceFactory = HlsMediaSource.Factory(dataSourceFactory)
             .setAllowChunklessPreparation(true)
         return ExoPlayer.Builder(context, renderersFactory)
@@ -138,16 +195,37 @@ object TvPreviewSource {
 
     fun hasSound(context: Context) = context.prefs().getBoolean(C.UI_TV_PREVIEW_SOUND, false)
 
-    private suspend fun resolveSwapTypes(context: Context, includeSiteTail: Boolean): List<Pair<String, String>> {
-        val xtraModule = (context.applicationContext as XtraApp).xtraModule
-        val configured = runCatching {
-            xtraModule.playerRepository.getVideoSwapItems(context)
-                .filter { it.enabled && !it.platform.isNullOrBlank() && !it.playerType.isNullOrBlank() }
-                .sortedBy { it.position }
-                .map { it.platform!! to it.playerType!! }
-        }.getOrDefault(emptyList())
-        val base = (configured + com.github.andreyasadchy.xtra.repository.PlayerRepository.DEFAULT_VIDEO_SWAP).distinct()
-        return if (includeSiteTail) (base + ("web" to "site")).distinct() else base
+    private fun buildProbeClient(base: OkHttpClient, timeoutMs: Long): OkHttpClient =
+        base.newBuilder()
+            .cookieJar(CookieJar.NO_COOKIES)
+            .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .build()
+
+    private suspend fun fetchTextAsync(client: OkHttpClient, url: String): String? = try {
+        withContext(Dispatchers.IO) {
+            client.newCall(Request.Builder().url(url).get().build()).executeAsync().use { resp ->
+                if (resp.isSuccessful) resp.body.string() else null
+            }
+        }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun probeMasterForVariant(
+        client: OkHttpClient,
+        masterUrl: String,
+        maxHeight: Int?,
+    ): ProbedVariant? {
+        val masterText = fetchTextAsync(client, masterUrl) ?: return null
+        val variantUrl = pickPreviewVariantUrl(masterUrl, masterText, maxHeight) ?: return null
+        val isDirectMedia = variantUrl == masterUrl && !masterText.contains("#EXT-X-STREAM-INF:")
+        val mediaText = if (isDirectMedia) masterText else (fetchTextAsync(client, variantUrl) ?: return null)
+        val clean = ExoPlayerService.isBackupMediaPlaylistClean(variantUrl, mediaText)
+        return ProbedVariant(variantUrl = variantUrl, adFree = clean)
     }
 
     private suspend fun fetchStreamCandidateUrl(
@@ -157,17 +235,21 @@ object TvPreviewSource {
         playerType: String,
         supportedCodecs: String?,
         includeAccountToken: Boolean,
+        clientIdOverride: String? = null,
+        deviceIdOverride: String? = null,
     ): String? {
         val xtraModule = (context.applicationContext as XtraApp).xtraModule
-        val prefs = context.prefs()
         return try {
+            val useAnonBackup = !includeAccountToken
             xtraModule.playerRepository.loadStreamPlaylistUrl(
                 context = context,
-                networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                gqlHeaders = if (platform == "web") {
-                    TwitchApiHelper.getGQLWebHeaders(context, includeAccountToken)
+                networkLibrary = C.OKHTTP,
+                gqlHeaders = if (useAnonBackup) {
+                    TwitchApiHelper.getAnonymousBackupGQLHeaders(context, platform, clientIdOverride)
+                } else if (TwitchApiHelper.usesWebClientIdForPlatform(platform)) {
+                    TwitchApiHelper.getGQLWebHeaders(context, true)
                 } else {
-                    TwitchApiHelper.getGQLHeaders(context, includeAccountToken)
+                    TwitchApiHelper.getGQLHeaders(context, true)
                 },
                 channelLogin = channelLogin,
                 platform = platform,
@@ -180,46 +262,28 @@ object TvPreviewSource {
                 proxyPassword = null,
                 proxyTimeout = null,
                 enableIntegrity = false,
+                deviceIdOverride = if (useAnonBackup) {
+                    deviceIdOverride ?: TwitchApiHelper.getAnonymousBackupDeviceId()
+                } else {
+                    null
+                },
             )
-        } catch (e: Exception) {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
             null
         }
     }
 
-    private enum class ProbeResult {
-        AD_FREE,
-        HAS_ADS,
-        UNREACHABLE,
-    }
-
-    private suspend fun probePlaylist(client: okhttp3.OkHttpClient, multivariantUrl: String): ProbeResult = withContext(Dispatchers.IO) {
-        try {
-            val multivariant = client.newCall(Request.Builder().url(multivariantUrl).build()).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext ProbeResult.UNREACHABLE
-                resp.body.string()
-            }
-            val mediaUrl = multivariant.lineSequence().lastOrNull { it.startsWith("http") }
-                ?: return@withContext ProbeResult.UNREACHABLE
-            val media = client.newCall(Request.Builder().url(mediaUrl).build()).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext ProbeResult.UNREACHABLE
-                resp.body.string()
-            }
-            val hasAd = media.contains("stitched-ad", true) ||
-                media.contains("X-TV-TWITCH-AD", true) ||
-                media.contains("twitch-stitched-ad", true) ||
-                media.contains("COMMERCIAL-BREAK", true) ||
-                media.contains("/stitched/", true)
-            if (hasAd) ProbeResult.HAS_ADS else ProbeResult.AD_FREE
-        } catch (_: Exception) {
-            ProbeResult.UNREACHABLE
-        }
-    }
-
-    suspend fun getPlaylistUrl(context: Context, channelLogin: String): String? {
+    suspend fun getPlaylistUrl(
+        context: Context,
+        channelLogin: String,
+        maxHeight: Int = previewMaxSize(context).second,
+    ): String? {
         val app = context.applicationContext as XtraApp
         val xtraModule = app.xtraModule
         val prefs = context.prefs()
-        val client = xtraModule.okHttpClient.value
+        val probeClient = buildProbeClient(xtraModule.okHttpClient.value, PREVIEW_PROBE_TIMEOUT_MS)
         val useCustomProxy = prefs.getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
         val customProxyAdsOnly = useCustomProxy && prefs.getString(C.PLAYER_CUSTOM_PROXY_MODE, "0") == "1"
         val useStreamProxy = prefs.getBoolean(C.PLAYER_USE_STREAM_PROXY, false)
@@ -234,23 +298,17 @@ object TvPreviewSource {
                     .sortedBy { it.position }
             }.getOrDefault(emptyList())
             for (proxy in customProxies) {
-                val url = com.github.andreyasadchy.xtra.ui.player.ExoPlayerService.buildCustomProxyUrl(context, proxy, channelLogin)
-                    ?: continue
-                val host = runCatching {
-                    val raw = proxy.url ?: ""
-                    (android.net.Uri.parse(raw).takeIf { it.host != null } ?: android.net.Uri.parse("https://$raw")).host?.removePrefix("www.")
-                }.getOrNull()
+                val url = ExoPlayerService.buildCustomProxyUrl(context, proxy, channelLogin) ?: continue
+                val host = TvAdblockBackupPolicy.extractHost(proxy.url)
                 if (host != null && TvProxyStatus.isFailed(host)) continue
-                when (probePlaylist(client, url)) {
-                    ProbeResult.AD_FREE -> return url
-                    ProbeResult.HAS_ADS -> {
-                        if (fallback == null) fallback = url
-                        if (!customProxyAdsOnly && !adblock) return url
-                    }
-                    ProbeResult.UNREACHABLE -> {
-                        if (host != null) TvProxyStatus.markFailed(host)
-                    }
+                val probed = probeMasterForVariant(probeClient, url, maxHeight)
+                if (probed == null) {
+                    if (host != null) TvProxyStatus.markFailed(host)
+                    continue
                 }
+                if (probed.adFree) return probed.variantUrl
+                if (fallback == null) fallback = probed.variantUrl
+                if (!customProxyAdsOnly && !adblock) return probed.variantUrl
             }
         }
 
@@ -265,7 +323,7 @@ object TvPreviewSource {
             }.getOrDefault(emptyList())
             for (proxy in streamProxies) {
                 val url = runCatching {
-                    com.github.andreyasadchy.xtra.ui.player.ExoPlayerService.loadStreamPlaylistUrl(
+                    ExoPlayerService.loadStreamPlaylistUrl(
                         context = app,
                         xtraModule = xtraModule,
                         channelLogin = channelLogin,
@@ -274,8 +332,13 @@ object TvPreviewSource {
                     )
                 }.getOrNull() ?: continue
                 if (!adblock) return url
-                if (fallback == null) fallback = url
-                if (!hasAds(client, url)) return url
+                val probed = probeMasterForVariant(probeClient, url, maxHeight)
+                if (probed != null) {
+                    if (probed.adFree) return probed.variantUrl
+                    if (fallback == null) fallback = probed.variantUrl
+                } else if (fallback == null) {
+                    fallback = url
+                }
             }
         }
 
@@ -284,119 +347,151 @@ object TvPreviewSource {
             val platform = prefs.getString(C.TOKEN_PLATFORM, "web") ?: "web"
             val playerType = prefs.getString(C.TOKEN_PLAYER_TYPE, "site") ?: "site"
             val includeToken = prefs.getBoolean(C.TOKEN_INCLUDE_TOKEN_STREAM, true)
-            return fetchStreamCandidateUrl(context, channelLogin, platform, playerType, "h264", includeToken)
+            val url = fetchStreamCandidateUrl(context, channelLogin, platform, playerType, "h264", includeToken)
+                ?: return null
+            return probeMasterForVariant(probeClient, url, maxHeight)?.variantUrl ?: url
         }
-        val types = resolveSwapTypes(context, includeSiteTail = true)
-        // Fetch Video Swap candidates anonymously so Twitch does not stitch account-targeted ads onto every backup
-        for ((platform, playerType) in types) {
-            val url = fetchStreamCandidateUrl(
+
+        val includeStreamToken = prefs.getBoolean(C.TOKEN_INCLUDE_TOKEN_STREAM, true)
+        val hasWebToken = !context.tokenPrefs().getString(C.GQL_TOKEN_WEB, null).isNullOrBlank()
+
+        // Step 1 (instant, 1 single OkHttp request): try connected web/popout first — matches main stream &
+        // XtraPlus Desktop, returning the exact verified 360p/160p/480p media playlist with zero double usher fetch.
+        if (includeStreamToken && hasWebToken) {
+            val connectedMaster = fetchStreamCandidateUrl(
                 context = context,
                 channelLogin = channelLogin,
-                platform = platform,
-                playerType = playerType,
+                platform = "web",
+                playerType = "popout",
+                supportedCodecs = "h264",
+                includeAccountToken = true,
+            )
+            if (connectedMaster != null) {
+                val probed = probeMasterForVariant(probeClient, connectedMaster, maxHeight)
+                if (probed != null) {
+                    if (probed.adFree) return probed.variantUrl
+                    if (fallback == null) fallback = probed.variantUrl
+                }
+            }
+        }
+
+        // Step 2: fast anonymous direct probing (1st alone, then pairs of 2, short timeout — never touches public proxies)
+        val winner = TvAdblockBackupPolicy.currentWinner(TvAdblockBackupPolicy.Engine.CLASSIC_SWAP)
+        val anonCandidates = buildPreviewAnonymousCandidates(
+            winnerKey = winner?.first,
+            winnerIsProxy = winner?.second == true,
+        )
+        val anonDeviceId = TwitchApiHelper.getAnonymousBackupDeviceId()
+        val firstReachable = AtomicReference<String?>(fallback)
+
+        val matched = TvAdblockBackupPolicy.probeCandidates(
+            candidates = anonCandidates,
+            usePairsAfterFirst = true,
+        ) { cand ->
+            val masterUrl = fetchStreamCandidateUrl(
+                context = context,
+                channelLogin = channelLogin,
+                platform = cand.platform,
+                playerType = cand.playerType,
                 supportedCodecs = "h264",
                 includeAccountToken = false,
-            ) ?: continue
-            if (fallback == null) {
-                fallback = url
-            }
-            if (!hasAds(client, url)) {
-                return url
+                clientIdOverride = cand.clientIdOverride,
+                deviceIdOverride = anonDeviceId,
+            ) ?: return@probeCandidates null
+            val probed = probeMasterForVariant(probeClient, masterUrl, maxHeight) ?: return@probeCandidates null
+            firstReachable.compareAndSet(null, probed.variantUrl)
+            if (probed.adFree) probed.variantUrl else null
+        }
+        if (matched != null) {
+            return matched.second
+        }
+
+        firstReachable.get()?.let { return it }
+
+        // Step 3: subscriber-only / restricted channel fallback if anonymous & popout returned nothing
+        if (includeStreamToken) {
+            val siteMaster = fetchStreamCandidateUrl(
+                context = context,
+                channelLogin = channelLogin,
+                platform = "web",
+                playerType = "site",
+                supportedCodecs = "h264",
+                includeAccountToken = true,
+            )
+            if (siteMaster != null) {
+                return probeMasterForVariant(probeClient, siteMaster, maxHeight)?.variantUrl ?: siteMaster
             }
         }
-        // Subscriber-only / restricted broadcast fallback if anonymous requests returned nothing
-        if (fallback == null && prefs.getBoolean(C.TOKEN_INCLUDE_TOKEN_STREAM, true)) {
-            for ((platform, playerType) in types) {
-                val url = fetchStreamCandidateUrl(
-                    context = context,
-                    channelLogin = channelLogin,
-                    platform = platform,
-                    playerType = playerType,
-                    supportedCodecs = "h264",
-                    includeAccountToken = true,
-                ) ?: continue
-                if (fallback == null) {
-                    fallback = url
-                }
-                if (!hasAds(client, url)) {
-                    return url
-                }
-            }
-        }
-        return fallback
+        return null
     }
 
     /**
-     * Multi-stream: playlist of the backup player types while an ad plays on the normal one, autoplay first like the
-     * video swap of the player (their qualities are limited, it is only for the time of the ad).
-     * Requested anonymously (`includeAccountToken = false`) so Twitch does not stitch account-targeted ads onto backups.
+     * Multi-stream & mid-preview ad-guard backup finder: probes direct VAFT 2026 + dual Android candidates
+     * anonymously over stateless OkHttp (1st alone, then pairs of 2) and returns a verified video variant URL.
      */
-    suspend fun findBackupPlaylist(context: Context, channelLogin: String): BackupPlaylist? {
+    suspend fun findBackupPlaylist(
+        context: Context,
+        channelLogin: String,
+        maxHeight: Int? = 720,
+    ): BackupPlaylist? {
         val xtraModule = (context.applicationContext as XtraApp).xtraModule
         val prefs = context.prefs()
-        val codecs = prefs.getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264")
-        val types = resolveSwapTypes(context, includeSiteTail = false)
-        var fallback: String? = null
-        for ((platform, playerType) in types) {
-            val url = fetchStreamCandidateUrl(
+        val probeClient = buildProbeClient(xtraModule.okHttpClient.value, BACKUP_PROBE_TIMEOUT_MS)
+        val codecs = if (maxHeight != null && maxHeight <= 480) {
+            "h264"
+        } else {
+            prefs.getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264")
+        }
+        val savedSwaps = runCatching {
+            xtraModule.playerRepository.getVideoSwapItems(context)
+                .filter { it.enabled && !it.platform.isNullOrBlank() && !it.playerType.isNullOrBlank() }
+                .sortedBy { it.position }
+        }.getOrDefault(emptyList())
+        val winner = TvAdblockBackupPolicy.currentWinner(TvAdblockBackupPolicy.Engine.CLASSIC_SWAP)
+        val candidates = TvAdblockBackupPolicy.buildClassicSwapCandidates(
+            savedSwaps = savedSwaps,
+            adblockEnabled = true,
+            winnerKey = winner?.first?.takeIf { winner.second == false },
+            winnerIsProxy = false,
+        ).filterNot { it.isProxy }
+
+        val anonDeviceId = TwitchApiHelper.getAnonymousBackupDeviceId()
+        val firstReachable = AtomicReference<String?>(null)
+
+        val matched = TvAdblockBackupPolicy.probeCandidates(
+            candidates = candidates,
+            usePairsAfterFirst = true,
+        ) { cand ->
+            val masterUrl = fetchStreamCandidateUrl(
                 context = context,
                 channelLogin = channelLogin,
-                platform = platform,
-                playerType = playerType,
+                platform = cand.platform,
+                playerType = cand.playerType,
                 supportedCodecs = codecs,
                 includeAccountToken = false,
-            ) ?: continue
-            if (fallback == null) {
-                fallback = url
-            }
-            if (!hasAds(xtraModule.okHttpClient.value, url)) {
-                return BackupPlaylist(url = url, adFree = true)
-            }
+                clientIdOverride = cand.clientIdOverride,
+                deviceIdOverride = anonDeviceId,
+            ) ?: return@probeCandidates null
+            val probed = probeMasterForVariant(probeClient, masterUrl, maxHeight) ?: return@probeCandidates null
+            firstReachable.compareAndSet(null, probed.variantUrl)
+            if (probed.adFree) probed.variantUrl else null
         }
-        if (fallback == null && prefs.getBoolean(C.TOKEN_INCLUDE_TOKEN_STREAM, true)) {
-            for ((platform, playerType) in types) {
-                val url = fetchStreamCandidateUrl(
-                    context = context,
-                    channelLogin = channelLogin,
-                    platform = platform,
-                    playerType = playerType,
-                    supportedCodecs = codecs,
-                    includeAccountToken = true,
-                ) ?: continue
-                if (fallback == null) {
-                    fallback = url
-                }
-                if (!hasAds(xtraModule.okHttpClient.value, url)) {
-                    return BackupPlaylist(url = url, adFree = true)
-                }
-            }
+        if (matched != null) {
+            return BackupPlaylist(url = matched.second, adFree = true)
         }
-        return fallback?.let { BackupPlaylist(url = it, adFree = false) }
+        return firstReachable.get()?.let { BackupPlaylist(url = it, adFree = false) }
     }
 
     suspend fun getBackupPlaylistUrl(context: Context, channelLogin: String): String? {
         return findBackupPlaylist(context, channelLogin)?.url
     }
 
-    /** True when the stream of this playlist plays an ad now. */
+    /** True when a real playable video variant of [multivariantUrl] currently carries an ad. */
     suspend fun playlistHasAds(context: Context, multivariantUrl: String): Boolean {
-        return hasAds((context.applicationContext as XtraApp).xtraModule.okHttpClient.value, multivariantUrl)
-    }
-
-    /** Looks at the media playlist of the lowest quality for the marks of an ad (VAFT does the same). */
-    private suspend fun hasAds(client: okhttp3.OkHttpClient, multivariantUrl: String): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val multivariant = client.newCall(Request.Builder().url(multivariantUrl).build()).execute().use { it.body.string() }
-            val mediaUrl = multivariant.lineSequence().lastOrNull { it.startsWith("http") } ?: return@withContext false
-            val media = client.newCall(Request.Builder().url(mediaUrl).build()).execute().use { it.body.string() }
-            media.contains("stitched-ad", true) ||
-                media.contains("X-TV-TWITCH-AD", true) ||
-                media.contains("twitch-stitched-ad", true) ||
-                media.contains("COMMERCIAL-BREAK", true) ||
-                media.contains("/stitched/", true)
-        } catch (e: Exception) {
-            false
-        }
+        val baseClient = (context.applicationContext as XtraApp).xtraModule.okHttpClient.value
+        val probeClient = buildProbeClient(baseClient, BACKUP_PROBE_TIMEOUT_MS)
+        val probed = probeMasterForVariant(probeClient, multivariantUrl, maxHeight = 360) ?: return false
+        return !probed.adFree
     }
 
     internal fun mediaPlaylistHasAds(tags: List<String>, segmentUrls: List<String>): Boolean {
@@ -468,7 +563,11 @@ object TvPreviewSource {
                 lastSwapAttemptMs = now
                 swapAttempts++
                 swapJob = scope.launch {
-                    val backup = findBackupPlaylist(appCtx, channelLogin)
+                    val backup = findBackupPlaylist(
+                        context = appCtx,
+                        channelLogin = channelLogin,
+                        maxHeight = previewMaxSize(appCtx).second,
+                    )
                     if (backup != null && backup.adFree) {
                         withContext(Dispatchers.Main) {
                             if (!isStillActive()) return@withContext

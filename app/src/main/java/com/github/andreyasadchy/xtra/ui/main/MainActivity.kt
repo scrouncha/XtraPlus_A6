@@ -21,7 +21,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
-import android.os.ext.SdkExtensions
 import android.text.format.Formatter
 import android.view.FocusFinder
 import android.view.KeyEvent
@@ -113,7 +112,6 @@ import com.github.andreyasadchy.xtra.util.tokenPrefs
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import org.chromium.net.CronetProvider
 import java.util.Timer
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.schedule
@@ -5014,13 +5012,6 @@ class MainActivity : AppCompatActivity() {
         }
         if (version < 13) {
             prefs.edit {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 7) {
-                    putString(C.NETWORK_LIBRARY, C.HTTP_ENGINE)
-                } else {
-                    if (CronetProvider.getAllProviders(this@MainActivity).any { it.isEnabled }) {
-                        putString(C.NETWORK_LIBRARY, C.CRONET)
-                    }
-                }
                 prefs.getString("playerRewind", null)?.toLongOrNull()?.let {
                     putString(C.PLAYER_REWIND, (it / 1000).toString())
                 }
@@ -5072,6 +5063,15 @@ class MainActivity : AppCompatActivity() {
             }
             prefs.edit {
                 putInt(C.SETTINGS_VERSION, 18)
+            }
+        }
+        if (version < 19) {
+            // Default everyone (Mobile + TV) once to OkHttp (pure TCP HTTP/2, matching XtraPlus Desktop)
+            // because Cronet / HttpEngine QUIC fingerprints trigger far more Twitch pre-roll ads.
+            // Users can still manually switch back to Cronet or HttpEngine in Advanced settings afterwards.
+            prefs.edit {
+                putString(C.NETWORK_LIBRARY, C.OKHTTP)
+                putInt(C.SETTINGS_VERSION, 19)
             }
         }
     }

@@ -601,7 +601,8 @@ class TvPip(private val activity: MainActivity, private val container: ViewGroup
                     scheduleExperimentalUpgrade(slot, login, outcome.streamId, outcome.createdAtIso)
                 }
             }
-            val url = TvPreviewSource.getPlaylistUrl(activity, login)
+            val pipMaxHeight = if (slots.count { it?.stream != null } >= 2) 360 else 480
+            val url = TvPreviewSource.getPlaylistUrl(activity, login, maxHeight = pipMaxHeight)
             val activePlayer = slot.player
             if (url != null && activePlayer != null && !slot.suspendedByMain && slot.stream?.channelLogin == login) {
                 slot.experimentalVodActive = false

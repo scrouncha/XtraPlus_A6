@@ -244,6 +244,20 @@ object TwitchApiHelper {
     fun addTokenPrefixGQL(token: String) = "OAuth $token"
     fun addTokenPrefixHelix(token: String) = "Bearer $token"
 
+    const val WEB_CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"
+    const val ANDROID_MOBILE_CLIENT_ID = "kd1unb4b3q4t58fwlpcbzcbnm76a8fp"
+    const val ANDROID_TV_CLIENT_ID = "ue6666qo983tsx6so1t0vnawi233wa"
+
+    private val sessionAnonymousBackupDeviceId: String by lazy {
+        java.util.UUID.randomUUID().toString().replace("-", "")
+    }
+
+    /**
+     * Stable session-scoped anonymous `X-Device-Id` for signed-out backup token requests (VAFT `SignedOutDeviceID`
+     * parity): created once per app session instead of generating a suspicious brand-new device ID on every probe.
+     */
+    fun getAnonymousBackupDeviceId(): String = sessionAnonymousBackupDeviceId
+
     /**
      * Headers of the Twitch website for the stream access token: 1440p (enhanced broadcasting) is only given to the
      * website client, with the token of the website when the user is logged in.
@@ -253,13 +267,45 @@ object TwitchApiHelper {
             return getGQLHeaders(context, includeToken)
         }
         return mutableMapOf<String, String>().apply {
-            put(C.HEADER_CLIENT_ID, context.prefs().getString(C.GQL_CLIENT_ID_WEB, "kimne78kx3ncx6brgo4mv6wki5h1ko")?.takeIf { it.isNotBlank() } ?: "kimne78kx3ncx6brgo4mv6wki5h1ko")
+            put(C.HEADER_CLIENT_ID, context.prefs().getString(C.GQL_CLIENT_ID_WEB, WEB_CLIENT_ID)?.takeIf { it.isNotBlank() } ?: WEB_CLIENT_ID)
             if (includeToken) {
                 context.tokenPrefs().getString(C.GQL_TOKEN_WEB, null)?.takeIf { it.isNotBlank() }?.let {
                     put(C.HEADER_TOKEN, addTokenPrefixGQL(it))
                 }
             }
         }
+    }
+
+    /**
+     * Returns true when a Twitch PlaybackAccessToken request for [platform] should use the Web Client-ID
+     * (`kimne78kx3ncx6brgo4mv6wki5h1ko`). Matches VAFT / TTV-AB / AdGuard Extra: `web`, `ios`, `ps5` (and
+     * other non-Android backup platforms) use the Web Client-ID, while `android` uses an Android Client-ID.
+     */
+    fun usesWebClientIdForPlatform(platform: String?): Boolean =
+        !platform.equals("android", ignoreCase = true)
+
+    /**
+     * Strictly anonymous GQL headers for ad-blocker backup streams (Classic Swap, Swap+, live previews):
+     * sends only the matching `Client-ID` (never `Authorization`, `Client-Integrity`, or `Client-Session-Id`,
+     * even when `enable_integrity` is turned on in Debug settings).
+     *
+     * When [clientIdOverride] is provided (e.g. [ANDROID_MOBILE_CLIENT_ID] or [ANDROID_TV_CLIENT_ID]), it is used
+     * directly so TV installs migrated to `ue6666...` can still probe Android Mobile `kd1unb...` first.
+     */
+    fun getAnonymousBackupGQLHeaders(
+        context: Context,
+        platform: String?,
+        clientIdOverride: String? = null,
+    ): Map<String, String> {
+        val clientId = clientIdOverride?.takeIf { it.isNotBlank() }
+            ?: if (usesWebClientIdForPlatform(platform)) {
+                context.prefs().getString(C.GQL_CLIENT_ID_WEB, WEB_CLIENT_ID)
+                    ?.takeIf { it.isNotBlank() } ?: WEB_CLIENT_ID
+            } else {
+                context.prefs().getString(C.GQL_CLIENT_ID2, ANDROID_MOBILE_CLIENT_ID)
+                    ?.takeIf { it.isNotBlank() } ?: ANDROID_MOBILE_CLIENT_ID
+            }
+        return mapOf(C.HEADER_CLIENT_ID to clientId)
     }
 
     /** True when the user is logged in to Twitch: "Recommended for you" is only offered then (the same order as the viewers otherwise). */

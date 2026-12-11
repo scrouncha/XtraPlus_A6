@@ -22,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -51,7 +52,7 @@ object TvShadowAdblock {
     private const val MAX_INGEST_PER_PASS = 3
     private const val MAX_EVICT_PER_PASS = 3
     private const val SEEN_IDENTITY_LIMIT = 600
-    private const val PREROLL_WAIT_MS = 3_000L
+    private const val PREROLL_WAIT_MS = 4_000L
     private const val MIDROLL_WAIT_MS = 2_200L
     private const val SHADOW_REFRESH_IDLE_MS = 4_000L
     private const val SHADOW_REFRESH_HOT_MS = 1_000L
@@ -62,16 +63,9 @@ object TvShadowAdblock {
     private const val SHADOW_LEAVE_TTL_MS = 120_000L
     private const val SHADOW_MASTER_MAX_AGE_MS = 480_000L
     private const val SHADOW_REQUEST_TIMEOUT_MS = 4_000L
+    private const val SHADOW_PROXY_TIMEOUT_MS = 2_800L
     private const val CLEAN_STREAK_TO_RETURN = 3
     private const val MAX_HOLD_PASSES = 3
-
-    private val SHADOW_PLAYER_TYPES = listOf(
-        "web" to "frontpage",
-        "web" to "embed",
-        "web" to "thunderdome",
-        "android" to "autoplay",
-        "web" to "picture-by-picture",
-    )
 
     private val BRAND_AD_TITLE_REGEX = Regex("""^[A-Za-z][\w .-]{0,40}\|[\w-]{4,}$""")
     private val NUMERIC_AD_TITLE_REGEX = Regex("""^\d{6,}$""")
@@ -1549,7 +1543,10 @@ object TvShadowAdblock {
         @Volatile var adBreakStartSplices: Int = 0
         @Volatile var adBreakRollType: String? = null
 
+        val geoBlockedProxies: MutableSet<String> = java.util.Collections.newSetFromMap(ConcurrentHashMap())
+
         var warmJob: Job? = null
+        @Volatile var warmJobUrgent: Boolean = false
         var refreshJob: Job? = null
         var closeJob: Job? = null
 
@@ -1568,8 +1565,10 @@ object TvShadowAdblock {
             refreshJob?.cancel()
             closeJob?.cancel()
             warmJob = null
+            warmJobUrgent = false
             refreshJob = null
             closeJob = null
+            geoBlockedProxies.clear()
             activeRollType = null
             activeAdInfo = null
             adTimesCache.clear()
@@ -1703,8 +1702,13 @@ object TvShadowAdblock {
     }
 
     internal fun formatShadowSourceLabel(shadowPlayerType: String?, height: Int?): String? {
-        val base = shadowPlayerType?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }
+        val raw = shadowPlayerType?.trim()?.takeIf { it.isNotEmpty() }
             ?: return height?.takeIf { it > 0 }?.let { "${it}p" }
+        val base = when {
+            raw.equals("ios/site", ignoreCase = true) -> "ios"
+            raw.equals("ps5/site", ignoreCase = true) -> "ps5"
+            else -> raw.substringAfterLast('/').trim().ifEmpty { raw }
+        }
         val h = height?.takeIf { it > 0 }
         return if (h != null) "$base · ${h}p" else base
     }
@@ -1751,6 +1755,7 @@ object TvShadowAdblock {
                 channels[prev]?.let { oldState ->
                     oldState.warmJob?.cancel()
                     oldState.warmJob = null
+                    oldState.warmJobUrgent = false
                     oldState.refreshJob?.cancel()
                     oldState.refreshJob = null
                     oldState.closeJob?.cancel()
@@ -1787,7 +1792,8 @@ object TvShadowAdblock {
         if (state.isShadowFresh() && !codecJustSwitched) {
             ensureRefreshLoop(appCtx, state)
         } else {
-            warmShadowAsync(appCtx, state, force = codecJustSwitched)
+            // Stream just opened: probe candidate #1 alone then pairs of 2 so pre-rolls start fast
+            warmShadowAsync(appCtx, state, force = codecJustSwitched, urgent = true)
         }
     }
 
@@ -1800,25 +1806,41 @@ object TvShadowAdblock {
         variantToMeta.clear()
     }
 
-    private fun warmShadowAsync(appCtx: Context, state: ChannelState, force: Boolean = false) {
+    private fun warmShadowAsync(
+        appCtx: Context,
+        state: ChannelState,
+        force: Boolean = false,
+        urgent: Boolean = false,
+    ) {
         val now = SystemClock.elapsedRealtime()
         if (force) {
             state.backoffUntilMs = 0L
         } else if (now < state.backoffUntilMs) {
             return
         }
-        if (state.warmJob?.isActive == true) return
-        state.warmJob = scope.launch {
-            val ok = warmShadowNow(appCtx, state)
-            if (ok) {
-                state.consecutiveWarmFailures = 0
-                state.backoffUntilMs = 0L
-                ensureRefreshLoop(appCtx, state)
+        if (state.warmJob?.isActive == true) {
+            if (urgent && !state.warmJobUrgent) {
+                state.warmJob?.cancel()
             } else {
-                state.consecutiveWarmFailures++
-                val shift = (state.consecutiveWarmFailures - 1).coerceIn(0, 3)
-                val waitMs = (10_000L shl shift).coerceAtMost(60_000L)
-                state.backoffUntilMs = SystemClock.elapsedRealtime() + waitMs
+                return
+            }
+        }
+        state.warmJobUrgent = urgent
+        state.warmJob = scope.launch {
+            try {
+                val ok = warmShadowNow(appCtx, state, urgent = urgent)
+                if (ok) {
+                    state.consecutiveWarmFailures = 0
+                    state.backoffUntilMs = 0L
+                    ensureRefreshLoop(appCtx, state)
+                } else {
+                    state.consecutiveWarmFailures++
+                    val shift = (state.consecutiveWarmFailures - 1).coerceIn(0, 3)
+                    val waitMs = (10_000L shl shift).coerceAtMost(60_000L)
+                    state.backoffUntilMs = SystemClock.elapsedRealtime() + waitMs
+                }
+            } finally {
+                state.warmJobUrgent = false
             }
         }
     }
@@ -1829,7 +1851,7 @@ object TvShadowAdblock {
         val app = appCtx as? XtraApp ?: return false
         val client = buildShadowHttpClient(app.xtraModule.okHttpClient.value)
         val text = withTimeoutOrNull(SHADOW_FAST_REFRESH_TIMEOUT_MS) {
-            fetchText(client, url)
+            fetchTextAsync(client, url).second
         } ?: return false
         val parsed = parseAndClassifyMediaPlaylist(url, text)
         return if (parsed.verdict == PlaylistVerdict.CLEAN) {
@@ -1842,10 +1864,23 @@ object TvShadowAdblock {
         }
     }
 
-    private suspend fun warmShadowNow(appCtx: Context, state: ChannelState): Boolean {
+    private data class WarmedShadowMatch(
+        val candidate: TvAdblockBackupPolicy.BackupCandidate,
+        val variants: List<MasterVariant>,
+        val chosen: MasterVariant,
+        val parsed: ParsedPlaylist,
+        val codecs: String,
+    )
+
+    private suspend fun warmShadowNow(
+        appCtx: Context,
+        state: ChannelState,
+        urgent: Boolean = false,
+    ): Boolean {
         val app = appCtx as? XtraApp ?: return false
         val xtraModule = app.xtraModule
-        val client = buildShadowHttpClient(xtraModule.okHttpClient.value)
+        val directClient = buildShadowHttpClient(xtraModule.okHttpClient.value, SHADOW_REQUEST_TIMEOUT_MS)
+        val proxyClient = buildShadowHttpClient(xtraModule.okHttpClient.value, SHADOW_PROXY_TIMEOUT_MS)
         val userCodecs = appCtx.prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264") ?: "av1,h265,h264"
         val primaryMeta = state.primaryVariantMeta
         val desiredFamily = if (state.forceH264) "avc1" else primaryMeta?.videoCodecFamily.orEmpty()
@@ -1857,87 +1892,162 @@ object TvShadowAdblock {
             else ->
                 listOf(userCodecs, "avc1")
         }
+        val targetForPick = if (state.forceH264) {
+            primaryMeta?.copy(codecs = "avc1") ?: MasterVariant(url = "", height = state.targetHeight, bandwidth = 0L, codecs = "avc1")
+        } else {
+            primaryMeta
+        }
 
-        var codecMismatchCount = 0
-        for ((platform, playerType) in SHADOW_PLAYER_TYPES) {
-            if (desiredFamily.isNotEmpty() && desiredFamily != "avc1" && codecMismatchCount >= 2) {
-                break
+        val configuredProxies = runCatching { xtraModule.playerRepository.getCustomProxies() }.getOrDefault(emptyList())
+        val lastResortProxies = TvAdblockBackupPolicy.buildLastResortProxyCandidates(
+            channelLogin = state.login,
+            supportedCodecs = codecAttempts.firstOrNull(),
+            configuredProxies = configuredProxies,
+            excludedHosts = state.geoBlockedProxies,
+        )
+        val winner = TvAdblockBackupPolicy.currentWinner(TvAdblockBackupPolicy.Engine.SWAP_PLUS)
+        val candidates = TvAdblockBackupPolicy.buildSwapPlusCandidates(
+            lastResortProxies = lastResortProxies,
+            winnerKey = winner?.first,
+            winnerIsProxy = winner?.second == true,
+        )
+
+        val codecMismatchCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val triedSummary = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val anonDeviceId = TwitchApiHelper.getAnonymousBackupDeviceId()
+
+        val matched = TvAdblockBackupPolicy.probeCandidates(
+            candidates = candidates,
+            usePairsAfterFirst = urgent,
+        ) { cand ->
+            if (desiredFamily.isNotEmpty() && desiredFamily != "avc1" && codecMismatchCount.get() >= 2) {
+                return@probeCandidates null
             }
-            for (codecs in codecAttempts) {
-                val masterUrl = runCatching {
-                    withTimeoutOrNull(SHADOW_REQUEST_TIMEOUT_MS) {
-                        xtraModule.playerRepository.loadStreamPlaylistUrl(
-                            context = appCtx,
-                            networkLibrary = C.OKHTTP,
-                            gqlHeaders = (if (platform == "web") {
-                                TwitchApiHelper.getGQLWebHeaders(appCtx, includeToken = false)
-                            } else {
-                                TwitchApiHelper.getGQLHeaders(appCtx, includeToken = false)
-                            }).filterKeys { !it.equals(C.HEADER_TOKEN, ignoreCase = true) },
-                            channelLogin = state.login,
-                            platform = platform,
-                            playerType = playerType,
-                            supportedCodecs = codecs,
-                            proxyPlaybackAccessToken = false,
-                            proxyHost = null,
-                            proxyPort = null,
-                            proxyUser = null,
-                            proxyPassword = null,
-                            proxyTimeout = null,
-                            enableIntegrity = false,
-                        )
-                    }
-                }.getOrNull() ?: continue
+            val httpClient = if (cand.isProxy) proxyClient else directClient
+            val candidateCodecs = if (cand.isProxy) listOf(codecAttempts.first()) else codecAttempts
+            var lastReason = "token"
 
-                val masterText = fetchText(client, masterUrl) ?: continue
-                val (_, variants) = filterMasterAndExtractVariants(masterUrl, masterText)
-                if (variants.isEmpty()) continue
-                val targetForPick = if (state.forceH264) {
-                    primaryMeta?.copy(codecs = "avc1") ?: MasterVariant(url = "", height = state.targetHeight, bandwidth = 0L, codecs = "avc1")
+            for (codecs in candidateCodecs) {
+                val masterUrl = if (cand.isProxy) {
+                    cand.playerType
                 } else {
-                    primaryMeta
+                    try {
+                        withTimeoutOrNull(SHADOW_REQUEST_TIMEOUT_MS) {
+                            xtraModule.playerRepository.loadStreamPlaylistUrl(
+                                context = appCtx,
+                                networkLibrary = C.OKHTTP,
+                                gqlHeaders = TwitchApiHelper.getAnonymousBackupGQLHeaders(
+                                    context = appCtx,
+                                    platform = cand.platform,
+                                    clientIdOverride = cand.clientIdOverride,
+                                ),
+                                channelLogin = state.login,
+                                platform = cand.platform,
+                                playerType = cand.playerType,
+                                supportedCodecs = codecs,
+                                proxyPlaybackAccessToken = false,
+                                proxyHost = null,
+                                proxyPort = null,
+                                proxyUser = null,
+                                proxyPassword = null,
+                                proxyTimeout = null,
+                                enableIntegrity = false,
+                                deviceIdOverride = anonDeviceId,
+                            )
+                        }
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                if (masterUrl.isNullOrBlank()) {
+                    lastReason = "token"
+                    continue
+                }
+
+                val (masterStatus, masterText) = fetchTextAsync(httpClient, masterUrl)
+                if (masterText.isNullOrBlank()) {
+                    lastReason = if (masterStatus > 0) "http$masterStatus" else "master"
+                    if (cand.isProxy) {
+                        cand.proxyHost?.let { host ->
+                            if (masterStatus == 403) state.geoBlockedProxies.add(host) else TvProxyStatus.markFailed(host)
+                        }
+                    }
+                    continue
+                }
+                val (_, variants) = filterMasterAndExtractVariants(masterUrl, masterText)
+                if (variants.isEmpty()) {
+                    lastReason = "variants"
+                    continue
                 }
                 val chosen = pickShadowVariant(variants, targetForPick, state.targetHeight)
                 if (chosen == null) {
-                    codecMismatchCount++
+                    codecMismatchCount.incrementAndGet()
+                    lastReason = "codec"
                     continue
                 }
-                val mediaText = fetchText(client, chosen.url) ?: continue
-                val parsed = parseAndClassifyMediaPlaylist(chosen.url, mediaText)
-                if (parsed.verdict == PlaylistVerdict.CLEAN) {
-                    val existingFamily = state.shadowVariantMeta?.videoCodecFamily.orEmpty()
-                    val activeShadowCompatible = state.inAdBreak &&
-                        state.isShadowFresh() &&
-                        state.shadowVariantUrl != null &&
-                        (desiredFamily.isEmpty() || existingFamily.isEmpty() || existingFamily == desiredFamily)
-                    state.shadowMasterVariants = variants
-                    state.shadowMasterFetchedAtMs = SystemClock.elapsedRealtime()
-                    if (activeShadowCompatible) {
-                        // Keep the already-playing shadow intact during an active ad break to avoid
-                        // pointless mid-break shadow -> shadow splices.
-                        return true
+                val (mediaStatus, mediaText) = fetchTextAsync(httpClient, chosen.url)
+                if (mediaText.isNullOrBlank()) {
+                    lastReason = if (mediaStatus > 0) "m$mediaStatus" else "media"
+                    if (cand.isProxy) {
+                        cand.proxyHost?.let { host ->
+                            if (mediaStatus == 403) state.geoBlockedProxies.add(host) else TvProxyStatus.markFailed(host)
+                        }
                     }
-                    state.shadowVariantUrl = chosen.url
-                    state.shadowVariantMeta = chosen
-                    state.shadowPlayerType = "$platform/$playerType"
-                    state.shadowParsed = parsed
-                    state.shadowFetchedAtMs = SystemClock.elapsedRealtime()
-                    runCatching {
-                        Log.i(
-                            TAG,
-                            "Shadow warmed for ${state.login}: ${state.shadowPlayerType} " +
-                                "${chosen.width}x${chosen.height}@${String.format(java.util.Locale.US, "%.0f", chosen.frameRate)} " +
-                                "codec=${chosen.videoCodecFamily.ifEmpty { codecs }} container=${if (parsed.activeMapLine != null) "fmp4" else "ts"}",
-                        )
-                    }
-                    return true
+                    continue
                 }
+                val parsed = parseAndClassifyMediaPlaylist(chosen.url, mediaText)
+                if (parsed.verdict == PlaylistVerdict.CLEAN && parsed.prefetchAdCount == 0) {
+                    return@probeCandidates WarmedShadowMatch(
+                        candidate = cand,
+                        variants = variants,
+                        chosen = chosen,
+                        parsed = parsed,
+                        codecs = codecs,
+                    )
+                }
+                lastReason = if (parsed.verdict == PlaylistVerdict.EMPTY) "empty" else "ad"
             }
+            triedSummary.add("${cand.logLabel}:$lastReason")
+            null
+        }
+
+        if (matched != null) {
+            val (cand, result) = matched
+            TvAdblockBackupPolicy.recordWinner(TvAdblockBackupPolicy.Engine.SWAP_PLUS, cand)
+            val existingFamily = state.shadowVariantMeta?.videoCodecFamily.orEmpty()
+            val activeShadowCompatible = state.inAdBreak &&
+                state.isShadowFresh() &&
+                state.shadowVariantUrl != null &&
+                (desiredFamily.isEmpty() || existingFamily.isEmpty() || existingFamily == desiredFamily)
+            state.shadowMasterVariants = result.variants
+            state.shadowMasterFetchedAtMs = SystemClock.elapsedRealtime()
+            if (activeShadowCompatible) {
+                // Keep the already-playing shadow intact during an active ad break to avoid
+                // pointless mid-break shadow -> shadow splices.
+                return true
+            }
+            state.shadowVariantUrl = result.chosen.url
+            state.shadowVariantMeta = result.chosen
+            state.shadowPlayerType = if (cand.isProxy) cand.badgeLabel(null) else "${cand.platform}/${cand.playerType}"
+            state.shadowParsed = result.parsed
+            state.shadowFetchedAtMs = SystemClock.elapsedRealtime()
+            val modeTag = if (cand.isProxy) "proxy/anon" else "okhttp/anon"
+            runCatching {
+                Log.i(
+                    TAG,
+                    "Shadow warmed for ${state.login}: ${cand.logLabel} [$modeTag] " +
+                        "${result.chosen.width}x${result.chosen.height}@${String.format(java.util.Locale.US, "%.0f", result.chosen.frameRate)} " +
+                        "codec=${result.chosen.videoCodecFamily.ifEmpty { result.codecs }} container=${if (result.parsed.activeMapLine != null) "fmp4" else "ts"}",
+                )
+            }
+            return true
         }
 
         // Shadow could not match primary's non-H.264 codec (e.g. primary is HEVC/AV1 while anonymous shadow only offers avc1):
         // align BOTH primary and shadow to H.264 (supported_codecs=avc1) instead of switching decoders mid-ad.
-        if (codecMismatchCount > 0 && desiredFamily.isNotEmpty() && desiredFamily != "avc1" && !state.forceH264) {
+        if (codecMismatchCount.get() > 0 && desiredFamily.isNotEmpty() && desiredFamily != "avc1" && !state.forceH264) {
             state.forceH264 = true
             state.invalidateShadow()
             state.shadowMasterVariants = emptyList()
@@ -1949,7 +2059,12 @@ object TvShadowAdblock {
                 )
             }
             state.onCodecMismatchForceH264?.invoke()
-            return warmShadowNow(appCtx, state)
+            return warmShadowNow(appCtx, state, urgent = urgent)
+        }
+        if (triedSummary.isNotEmpty()) {
+            runCatching {
+                Log.i(TAG, "No clean shadow on ${state.login} [okhttp/anon]: ${triedSummary.joinToString(", ")}")
+            }
         }
         return false
     }
@@ -1967,20 +2082,20 @@ object TvShadowAdblock {
                 val afterDelay = SystemClock.elapsedRealtime()
                 val url = state.shadowVariantUrl
                 if (url == null) {
-                    warmShadowAsync(appCtx, state, force = inHotWindow)
+                    warmShadowAsync(appCtx, state, force = inHotWindow, urgent = inHotWindow)
                     return@launch
                 }
                 // Proactively renew shadow session before Twitch's ~15-min HLS token expires during long watches
                 if (!inHotWindow && state.shadowMasterFetchedAtMs > 0L &&
                     (afterDelay - state.shadowMasterFetchedAtMs) >= SHADOW_MASTER_MAX_AGE_MS
                 ) {
-                    warmShadowAsync(appCtx, state)
+                    warmShadowAsync(appCtx, state, urgent = false)
                     return@launch
                 }
-                val text = fetchText(client, url)
+                val text = fetchTextAsync(client, url).second
                 if (text == null) {
                     state.invalidateShadow()
-                    warmShadowAsync(appCtx, state, force = inHotWindow)
+                    warmShadowAsync(appCtx, state, force = inHotWindow, urgent = inHotWindow)
                     return@launch
                 }
                 val parsed = parseAndClassifyMediaPlaylist(url, text)
@@ -1989,7 +2104,7 @@ object TvShadowAdblock {
                     state.shadowFetchedAtMs = SystemClock.elapsedRealtime()
                 } else {
                     state.invalidateShadow()
-                    warmShadowAsync(appCtx, state, force = inHotWindow)
+                    warmShadowAsync(appCtx, state, force = inHotWindow, urgent = inHotWindow)
                     return@launch
                 }
             }
@@ -2023,14 +2138,14 @@ object TvShadowAdblock {
             if (candidate == null) {
                 // Current shadow master doesn't contain primary's codec family -> re-warm (will align to avc1 if none available)
                 state.invalidateShadow()
-                warmShadowAsync(appCtx, state, force = true)
+                warmShadowAsync(appCtx, state, force = true, urgent = state.inAdBreak)
                 return
             }
             if (candidate.url == state.shadowVariantUrl) return
             scope.launch {
                 val app = appCtx as? XtraApp ?: return@launch
                 val client = buildShadowHttpClient(app.xtraModule.okHttpClient.value)
-                val text = fetchText(client, candidate.url) ?: return@launch
+                val text = fetchTextAsync(client, candidate.url).second ?: return@launch
                 val parsed = parseAndClassifyMediaPlaylist(candidate.url, text)
                 if (parsed.verdict == PlaylistVerdict.CLEAN) {
                     state.shadowVariantUrl = candidate.url
@@ -2041,9 +2156,9 @@ object TvShadowAdblock {
             }
         } else if (codecMismatch) {
             state.invalidateShadow()
-            warmShadowAsync(appCtx, state, force = true)
+            warmShadowAsync(appCtx, state, force = true, urgent = state.inAdBreak)
         } else {
-            warmShadowAsync(appCtx, state)
+            warmShadowAsync(appCtx, state, urgent = false)
         }
     }
 
@@ -2073,18 +2188,30 @@ object TvShadowAdblock {
         )
     }
 
-    private fun buildShadowHttpClient(base: OkHttpClient): OkHttpClient =
+    private fun buildShadowHttpClient(
+        base: OkHttpClient,
+        timeoutMs: Long = SHADOW_REQUEST_TIMEOUT_MS,
+    ): OkHttpClient =
         base.newBuilder()
-            .connectTimeout(SHADOW_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .readTimeout(SHADOW_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .callTimeout(SHADOW_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+            .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
             .build()
 
-    private fun fetchText(client: OkHttpClient, url: String): String? = runCatching {
-        client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
-            if (resp.isSuccessful) resp.body.string() else null
+    private suspend fun fetchTextAsync(client: OkHttpClient, url: String): Pair<Int, String?> = try {
+        withContext(Dispatchers.IO) {
+            com.github.andreyasadchy.xtra.util.NetworkUtils.run {
+                client.newCall(Request.Builder().url(url).get().build()).executeAsync().use { resp ->
+                    resp.code to if (resp.isSuccessful) resp.body.string() else null
+                }
+            }
         }
-    }.getOrNull()
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+    } catch (_: Exception) {
+        0 to null
+    }
 
     private fun resolveChannelLogin(url: String, fallbackLogin: String?): String? {
         variantToChannel[url]?.let { return it }
@@ -2353,7 +2480,7 @@ object TvShadowAdblock {
                 }
                 val avcFiltered = filterMasterToCodecFamily(filtered, "avc1")
                 if (!state.isShadowFresh()) {
-                    warmShadowAsync(appCtx, state, force = true)
+                    warmShadowAsync(appCtx, state, force = true, urgent = !state.window.hasSeenContent)
                 }
                 return avcFiltered
             }
@@ -2362,7 +2489,7 @@ object TvShadowAdblock {
                 state.primaryVariantMeta = topVariant
                 if (topVariant.height > 0) state.targetHeight = topVariant.height
             }
-            warmShadowAsync(appCtx, state)
+            warmShadowAsync(appCtx, state, urgent = !state.window.hasSeenContent)
             return filtered
         }
 
@@ -2430,7 +2557,7 @@ object TvShadowAdblock {
                 }
             }
             if (!state.isShadowFresh()) {
-                warmShadowAsync(appCtx, state, force = true)
+                warmShadowAsync(appCtx, state, force = true, urgent = true)
                 val waitBudget = if (!state.window.hasSeenContent) PREROLL_WAIT_MS else MIDROLL_WAIT_MS
                 runBlocking {
                     withTimeoutOrNull(waitBudget) {
