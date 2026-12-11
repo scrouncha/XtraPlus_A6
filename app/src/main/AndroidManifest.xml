@@ -12,7 +12,14 @@
         androidx.navigation.common,
         androidx.navigation.runtime,
         androidx.navigation.fragment,
-        androidx.navigation.ui" />
+        androidx.navigation.ui,
+        androidx.mediarouter,
+        com.google.android.gms.cast.framework,
+        com.google.android.gms.cast,
+        com.google.android.gms.base,
+        com.google.android.gms.tasks,
+        com.google.android.gms.basement,
+        com.google.android.gms.common" />
 
     <uses-feature android:name="android.hardware.microphone"
         android:required="false" />

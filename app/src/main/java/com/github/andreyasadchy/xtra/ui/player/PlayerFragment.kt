@@ -8476,7 +8476,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 tvProxy, volume, speed.takeIf { live }, rewind.takeIf { live }, fastForward.takeIf { live },
             ).forEach { view ->
                 if (view.visibility != View.GONE) {
-                    castHiddenViews.putIfAbsent(view, view.visibility)
+                    if (!castHiddenViews.containsKey(view)) {
+                        castHiddenViews[view] = view.visibility
+                    }
                     view.visibility = View.GONE
                 }
             }
