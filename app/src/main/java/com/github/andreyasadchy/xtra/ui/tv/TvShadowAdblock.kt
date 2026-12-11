@@ -1703,8 +1703,10 @@ object TvShadowAdblock {
     private var activeDisplayedChannel: String? = null
 
     private fun getOrCreateChannelState(login: String): ChannelState {
-        return channels[login] ?: ChannelState(login).let { created ->
-            channels.putIfAbsent(login, created) ?: created
+        channels[login]?.let { return it }
+        val created = ChannelState(login)
+        synchronized(channels) {
+            return channels[login] ?: created.also { channels[login] = it }
         }
     }
 

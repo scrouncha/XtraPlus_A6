@@ -10412,7 +10412,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             list.forEach { s ->
                 val k = s.channelLogin?.lowercase()?.takeIf { it.isNotBlank() } ?: return@forEach
                 if (s.channelId != cid && !k.equals(clogin, ignoreCase = true)) {
-                    merged.putIfAbsent(k, s)
+                    if (!merged.containsKey(k)) {
+                        merged[k] = s
+                    }
                 }
             }
         }

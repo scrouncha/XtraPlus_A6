@@ -407,7 +407,9 @@ object TvVodAudioRecovery {
             val uniqueReps = LinkedHashMap<String, ParsedMutedSegment>()
             for ((_, reps) in probeTasks) {
                 for (rep in reps) {
-                    uniqueReps.putIfAbsent(rep.segmentKey, rep)
+                    if (!uniqueReps.containsKey(rep.segmentKey)) {
+                        uniqueReps[rep.segmentKey] = rep
+                    }
                 }
             }
             val probedByKey = HashMap<String, SegmentMode>(uniqueReps.size)
@@ -463,7 +465,9 @@ object TvVodAudioRecovery {
                     else -> SegmentMode.MUTED
                 }
                 for (seg in unresolved) {
-                    session.segmentModes.putIfAbsent(seg.segmentKey, rangeMode)
+                    if (!session.segmentModes.containsKey(seg.segmentKey)) {
+                        session.segmentModes[seg.segmentKey] = rangeMode
+                    }
                 }
             }
         }

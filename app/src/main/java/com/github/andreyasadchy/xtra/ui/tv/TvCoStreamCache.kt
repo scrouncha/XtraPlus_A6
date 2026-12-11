@@ -138,7 +138,10 @@ object TvCoStreamCache {
         val existing = byId[id]
         if (existing != null && now - existing.fetchedAt < TTL_MS) {
             if (!channelLogin.isNullOrBlank()) {
-                byLogin.putIfAbsent(channelLogin.lowercase(), existing)
+                val key = channelLogin.lowercase()
+                if (!byLogin.containsKey(key)) {
+                    byLogin[key] = existing
+                }
             }
             return
         }
