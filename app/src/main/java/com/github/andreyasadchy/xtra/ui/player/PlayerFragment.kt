@@ -4823,6 +4823,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         if (!isTv || !isMaximized) {
             return
         }
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N) {
+            return
+        }
         // the stream left was still loading: its loading picture is what is on the screen
         ((loadingPicture?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap)?.let {
             putSwitchFrame(it)
@@ -4842,14 +4845,27 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         } catch (e: Throwable) {
             return
         }
-        try {
-            android.view.PixelCopy.request(surface, bitmap, { result ->
-                if (result == android.view.PixelCopy.SUCCESS) {
-                    putSwitchFrame(bitmap)
-                }
-            }, android.os.Handler(android.os.Looper.getMainLooper()))
-        } catch (e: Exception) {
-            // the surface went away meanwhile: no copy, the loading picture of the next stream as before
+        PixelCopyHelper.requestCopy(surface, bitmap) {
+            putSwitchFrame(it)
+        }
+    }
+
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.N)
+    private object PixelCopyHelper {
+        fun requestCopy(
+            surface: android.view.SurfaceView,
+            bitmap: android.graphics.Bitmap,
+            onSuccess: (android.graphics.Bitmap) -> Unit
+        ) {
+            try {
+                android.view.PixelCopy.request(surface, bitmap, { result ->
+                    if (result == android.view.PixelCopy.SUCCESS) {
+                        onSuccess(bitmap)
+                    }
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            } catch (e: Exception) {
+                // the surface went away meanwhile: no copy, the loading picture of the next stream as before
+            }
         }
     }
 
