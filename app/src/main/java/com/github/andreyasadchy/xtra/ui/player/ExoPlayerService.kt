@@ -1242,7 +1242,6 @@ class ExoPlayerService : BasePlaybackService() {
                             val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
                             val isNetworkAvailable = networkCapabilities != null
                                     && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                                    && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                             if (isNetworkAvailable) {
                                 when {
                                     !skipAccessToken && responseCode != 0 && videoAnimatedPreviewURL != null -> {
@@ -5231,8 +5230,7 @@ class ExoPlayerService : BasePlaybackService() {
     private fun isNetworkValidated(): Boolean {
         val connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
         val capabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     /**

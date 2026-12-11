@@ -522,7 +522,6 @@ class MainActivity : AppCompatActivity() {
             val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
             val isNetworkAvailable = networkCapabilities != null
                     && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             if (!isNetworkAvailable) {
                 initialized = true
                 com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(this, R.string.no_connection, Toast.LENGTH_SHORT).show()
@@ -536,7 +535,6 @@ class MainActivity : AppCompatActivity() {
                         val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
                         val isNetworkAvailable = networkCapabilities != null
                                 && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                                && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                         if (viewModel.isNetworkAvailable.value != isNetworkAvailable) {
                             viewModel.isNetworkAvailable.value = isNetworkAvailable
                             if (initialized) {
@@ -752,7 +750,6 @@ class MainActivity : AppCompatActivity() {
         connectivityManager.registerNetworkCallback(
             NetworkRequest.Builder().apply {
                 addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             }.build(),
             callback

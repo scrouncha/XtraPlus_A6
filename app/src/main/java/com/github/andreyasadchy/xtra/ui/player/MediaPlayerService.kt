@@ -741,7 +741,6 @@ class MediaPlayerService : BasePlaybackService() {
                         val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
                         val isNetworkAvailable = networkCapabilities != null
                                 && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                                && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                         if (isNetworkAvailable) {
                             when {
                                 responseCode == 404 -> {
@@ -963,7 +962,6 @@ class MediaPlayerService : BasePlaybackService() {
                         val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
                         val isNetworkAvailable = networkCapabilities != null
                                 && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                                && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                         if (isNetworkAvailable) {
                             when {
                                 !skipAccessToken && responseCode != 0 && videoAnimatedPreviewURL != null -> {
