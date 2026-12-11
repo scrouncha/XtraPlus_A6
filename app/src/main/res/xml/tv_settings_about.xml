@@ -18,6 +18,13 @@
         app:singleLineTitle="false" />
 
     <Preference
+        android:key="about_contributors"
+        android:summary="@string/about_contributors_summary"
+        android:title="@string/about_contributors"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false" />
+
+    <Preference
         android:key="about_github"
         android:summary="https://github.com/razeNFR/XtraPlus"
         android:title="@string/tv_about_github"

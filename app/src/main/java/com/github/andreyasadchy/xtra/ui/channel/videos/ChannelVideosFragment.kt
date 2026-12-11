@@ -153,6 +153,31 @@ class ChannelVideosFragment : PagedListFragment(), Scrollable, Sortable, VideosS
                 ).show(childFragmentManager, null)
             }
         }
+        val channelLogin = args.channelLogin?.takeIf { it.isNotBlank() }
+        if (channelLogin != null) {
+            sortBar.recoverVodsAction.visibility = View.VISIBLE
+            sortBar.recoverVodsAction.setOnClickListener {
+                val loadedPublished = pagingAdapter.snapshot().items.map { v ->
+                    com.github.andreyasadchy.xtra.util.VodRecoveryHelper.PublishedVodRef(
+                        videoId = v.id,
+                        createdAtIso = v.createdAt,
+                        animatedPreviewUrl = v.animatedPreviewURL,
+                        thumbnailUrl = v.thumbnailURL,
+                    )
+                }
+                RecoverVodsDialog.show(
+                    fragment = this,
+                    channelId = args.channelId,
+                    channelLogin = channelLogin,
+                    channelName = args.channelName,
+                    channelImage = args.channelImage,
+                    knownPublishedVods = loadedPublished,
+                )
+            }
+        } else {
+            sortBar.recoverVodsAction.visibility = View.GONE
+            sortBar.recoverVodsAction.setOnClickListener(null)
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.sortText.collectLatest {

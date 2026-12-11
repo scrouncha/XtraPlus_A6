@@ -70,6 +70,7 @@ import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.ui.settings.SettingsViewModel.Companion.SettingsViewModelFactory
 import com.github.andreyasadchy.xtra.ui.view.TvReorder
 import com.github.andreyasadchy.xtra.ui.view.TvUi
+import com.github.andreyasadchy.xtra.util.BufferPresets
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.UpdateInstallHelper
@@ -1126,6 +1127,14 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 true
             }
+            findPreference<Preference>("about_contributors")?.setOnPreferenceClickListener {
+                if (TvUi.isTv(requireContext())) {
+                    com.github.andreyasadchy.xtra.ui.tv.TvAbout.showContributors(requireContext())
+                } else {
+                    com.github.andreyasadchy.xtra.ui.mobile.MobileBottomSheets.showContributors(requireContext())
+                }
+                true
+            }
             findPreference<Preference>("about_github")?.setOnPreferenceClickListener {
                 if (TvUi.isTv(requireContext())) {
                     com.github.andreyasadchy.xtra.ui.tv.TvAbout.show(requireContext())
@@ -1859,6 +1868,32 @@ class SettingsActivity : AppCompatActivity() {
                     true
                 }
             }
+            findPreference<Preference>("chat_predictions_mode_pref")?.apply {
+                val labels = arrayOf(
+                    getString(R.string.tv_chat_delay_off),
+                    getString(R.string.tv_chat_predictions_30s),
+                    getString(R.string.tv_chat_predictions_full),
+                )
+                summary = labels.getOrElse(C.getChatPredictionsMode(requireContext().prefs())) { labels[2] }
+                setOnPreferenceClickListener {
+                    val current = C.getChatPredictionsMode(requireContext().prefs())
+                    requireContext().getAlertDialogBuilder()
+                        .setTitle(R.string.tv_chat_predictions_in_chat)
+                        .setSingleChoiceItems(labels, current) { dialog, which ->
+                            val mode = which.coerceIn(0, 2)
+                            requireContext().prefs().edit {
+                                putInt(C.CHAT_PREDICTIONS_MODE, mode)
+                                putBoolean(C.CHAT_PREDICTIONS_SHOW, mode != 0)
+                            }
+                            summary = labels[mode]
+                            (activity as? SettingsActivity)?.setResult()
+                            dialog.dismiss()
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                    true
+                }
+            }
             findPreference<Preference>(C.CHAT_BLOCKED_USERS)?.apply {
                 summary = com.github.andreyasadchy.xtra.util.chat.ChatBlocklist.summary(requireContext())
                 setOnPreferenceClickListener {
@@ -2088,6 +2123,9 @@ class SettingsActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
                 findPreference<SwitchPreferenceCompat>(C.PLAYER_AUDIO_COMPRESSOR_BUTTON)?.isVisible = false
             }
+            if (!com.github.andreyasadchy.xtra.cast.CastManager.isDeviceSupported(requireContext())) {
+                findPreference<SwitchPreferenceCompat>(C.PLAYER_CAST)?.isVisible = false
+            }
             findPreference<Preference>("player_menu_settings")?.setOnPreferenceClickListener {
                 requireActivity().findViewById<AppBarLayout>(R.id.appBar)?.setExpanded(true)
                 findNavController().navigate(SettingsNavGraphDirections.actionGlobalPlayerMenuSettingsFragment())
@@ -2183,8 +2221,76 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     class BufferSettingsFragment : MaterialPreferenceFragment() {
+        private fun syncBufferPreferences() {
+            val prefs = requireContext().prefs()
+            val preset = BufferPresets.resolvePreset(prefs)
+            val isCustom = preset == BufferPresets.PRESET_CUSTOM
+            findPreference<ListPreference>(C.PLAYER_BUFFER_PRESET)?.let { presetPref ->
+                if (presetPref.value != preset) {
+                    presetPref.value = preset
+                }
+            }
+            for (key in BufferPresets.MANUAL_KEYS) {
+                findPreference<EditTextPreference>(key)?.let { pref ->
+                    val current = prefs.getString(key, BufferPresets.defaultValueForKey(key)).orEmpty()
+                    if (pref.text != current) {
+                        pref.text = current
+                    }
+                    pref.isEnabled = isCustom
+                }
+            }
+        }
+
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             setPreferencesFromResource(R.xml.buffer_preferences, rootKey)
+            val integerBufferKeys = listOf(
+                C.PLAYER_BUFFER_MIN,
+                C.PLAYER_BUFFER_MAX,
+                C.PLAYER_BUFFER_PLAYBACK,
+                C.PLAYER_BUFFER_REBUFFER,
+                C.PLAYER_LIVE_TARGET_OFFSET,
+            )
+            integerBufferKeys.forEach { intKey ->
+                findPreference<EditTextPreference>(intKey)?.setOnBindEditTextListener { editText ->
+                    editText.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    editText.setSelection(editText.text?.length ?: 0)
+                }
+            }
+            listOf(C.PLAYER_LIVE_MIN_SPEED, C.PLAYER_LIVE_MAX_SPEED).forEach { speedKey ->
+                findPreference<EditTextPreference>(speedKey)?.apply {
+                    summaryProvider = Preference.SummaryProvider<EditTextPreference> { pref ->
+                        pref.text?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: getString(R.string.tv_live_speed_empty_summary)
+                    }
+                    setOnBindEditTextListener { editText ->
+                        editText.inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                        editText.setSelection(editText.text?.length ?: 0)
+                    }
+                    setOnPreferenceChangeListener { _, newValue ->
+                        val raw = (newValue as? String).orEmpty()
+                        val normalized = com.github.andreyasadchy.xtra.ui.player.StatsForNerdsOverlayView.normalizeDecimalInput(raw)
+                        if (normalized != raw) {
+                            text = normalized
+                            false
+                        } else {
+                            true
+                        }
+                    }
+                }
+            }
+            findPreference<ListPreference>(C.PLAYER_BUFFER_PRESET)?.setOnPreferenceChangeListener { _, newValue ->
+                val chosen = newValue as? String ?: return@setOnPreferenceChangeListener false
+                BufferPresets.applyPreset(requireContext().prefs(), chosen)
+                syncBufferPreferences()
+                true
+            }
+            findPreference<Preference>(C.PLAYER_BUFFER_RESET)?.setOnPreferenceClickListener {
+                BufferPresets.resetToDefault(requireContext().prefs())
+                syncBufferPreferences()
+                Toast.makeText(requireContext(), R.string.tv_buffer_reset_done, Toast.LENGTH_SHORT).show()
+                true
+            }
+            syncBufferPreferences()
         }
 
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -3117,7 +3223,9 @@ class SettingsActivity : AppCompatActivity() {
                         val isTvDevice = resources.getBoolean(R.bool.isTv)
                         // the settings hidden on this device are not found either
                         if (!it.isVisible ||
-                            (isTvDevice && it.key in MaterialPreferenceFragment.TV_HIDDEN_KEYS)
+                            it.key == C.PLAYER_BUFFER_WARNING ||
+                            (isTvDevice && it.key in MaterialPreferenceFragment.TV_HIDDEN_KEYS) ||
+                            (it.key == C.PLAYER_CAST && !com.github.andreyasadchy.xtra.cast.CastManager.isDeviceSupported(requireContext()))
                         ) {
                             return@forEach
                         }

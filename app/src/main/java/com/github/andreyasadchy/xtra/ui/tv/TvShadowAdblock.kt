@@ -906,16 +906,18 @@ object TvShadowAdblock {
 
             val fresh = ArrayList<HlsSegment>(nonAd.size)
             val rejectedByPdt = ArrayList<HlsSegment>(nonAd.size)
-            if (lastSeenUriIdx >= 0) {
+            if (lastSeenUriIdx >= 0 && uriAnchoredToWindowTail) {
                 for (i in (lastSeenUriIdx + 1) until nonAd.size) {
                     val seg = nonAd[i]
                     if (seenUriSet.contains(segmentUriKey(seg.uri))) continue
                     fresh.add(seg)
                 }
             } else {
+                val startIdx = if (lastSeenUriIdx >= 0) lastSeenUriIdx + 1 else 0
                 // Clock-aligned selection: never serve a segment whose start precedes lastServedEndMs
                 // beyond 45% of a segment's duration, and never re-serve an already seen identity.
-                for (seg in nonAd) {
+                for (i in startIdx until nonAd.size) {
+                    val seg = nonAd[i]
                     if (isAlreadySeen(seg)) continue
                     if (!firstPass && prevLastEndMs != null && seg.pdtMs != null) {
                         val segDurMs = (seg.durationSec * 1_000.0).roundToLong().coerceAtLeast(1_000L)
@@ -946,7 +948,7 @@ object TvShadowAdblock {
 
             // If the first eligible segment overlaps slightly backwards (< prevLastEndMs) while the very
             // next segment is closer (or equal) to prevLastEndMs, start from the next segment to minimize |Δ|.
-            if (!firstPass && lastSeenUriIdx < 0 && prevLastEndMs != null && fresh.size >= 2) {
+            if (!firstPass && !uriAnchoredToWindowTail && prevLastEndMs != null && fresh.size >= 2) {
                 val firstPdt = fresh[0].pdtMs
                 val secondPdt = fresh[1].pdtMs
                 if (firstPdt != null && secondPdt != null && firstPdt < prevLastEndMs) {
@@ -989,7 +991,7 @@ object TvShadowAdblock {
             val seamlessContinuation = sourceChanged &&
                 prevWindowTail != null &&
                 uriAnchoredToWindowTail &&
-                firstNew.mapLine == prevWindowTail.mapLine &&
+                mapLineKey(firstNew.mapLine) == mapLineKey(prevWindowTail.mapLine) &&
                 firstNew.keyLine == prevWindowTail.keyLine &&
                 (primaryCodec.isNullOrEmpty() || shadowCodec.isNullOrEmpty() || primaryCodec == shadowCodec) &&
                 (primaryContainer.isNullOrEmpty() || shadowContainer.isNullOrEmpty() || primaryContainer == shadowContainer)
@@ -1166,6 +1168,18 @@ object TvShadowAdblock {
             } else {
                 "uri:$clean"
             }
+        }
+
+        private fun mapLineKey(mapLine: String?): String? {
+            if (mapLine.isNullOrBlank()) return null
+            val uriStart = mapLine.indexOf("URI=\"")
+            if (uriStart < 0) return mapLine.trim()
+            val valueStart = uriStart + 5
+            val uriEnd = mapLine.indexOf('"', valueStart)
+            if (uriEnd <= valueStart) return mapLine.trim()
+            val uri = mapLine.substring(valueStart, uriEnd)
+            val tail = mapLine.substring(uriEnd + 1).trim()
+            return "${segmentUriKey(uri)}|$tail"
         }
 
         private fun isAlreadySeen(seg: HlsSegment): Boolean {
@@ -1891,8 +1905,18 @@ object TvShadowAdblock {
                 val mediaText = fetchText(client, chosen.url) ?: continue
                 val parsed = parseAndClassifyMediaPlaylist(chosen.url, mediaText)
                 if (parsed.verdict == PlaylistVerdict.CLEAN) {
+                    val existingFamily = state.shadowVariantMeta?.videoCodecFamily.orEmpty()
+                    val activeShadowCompatible = state.inAdBreak &&
+                        state.isShadowFresh() &&
+                        state.shadowVariantUrl != null &&
+                        (desiredFamily.isEmpty() || existingFamily.isEmpty() || existingFamily == desiredFamily)
                     state.shadowMasterVariants = variants
                     state.shadowMasterFetchedAtMs = SystemClock.elapsedRealtime()
+                    if (activeShadowCompatible) {
+                        // Keep the already-playing shadow intact during an active ad break to avoid
+                        // pointless mid-break shadow -> shadow splices.
+                        return true
+                    }
                     state.shadowVariantUrl = chosen.url
                     state.shadowVariantMeta = chosen
                     state.shadowPlayerType = "$platform/$playerType"
@@ -1990,6 +2014,7 @@ object TvShadowAdblock {
 
         val now = SystemClock.elapsedRealtime()
         if (!codecMismatch && !resolutionChanged) return
+        if (!codecMismatch && state.inAdBreak && state.isShadowFresh()) return
         if (!codecMismatch && now - state.lastQualityAlignMs < 15_000L && prevMeta != null) return
         state.lastQualityAlignMs = now
 

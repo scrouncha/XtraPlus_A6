@@ -1,6 +1,24 @@
 <androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <Preference
+        android:key="player_buffer_warning"
+        android:layout="@layout/preference_warning_banner"
+        android:selectable="false"
+        android:summary="@string/tv_buffer_warning_summary"
+        android:title="@string/tv_buffer_warning_title"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false" />
+
+    <ListPreference
+        android:entries="@array/bufferPresetEntries"
+        android:entryValues="@array/bufferPresetValues"
+        android:key="player_buffer_preset"
+        android:title="@string/tv_buffer_preset"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false"
+        app:useSimpleSummaryProvider="true" />
+
     <EditTextPreference
         android:defaultValue="15000"
         android:key="player_buffer_min"
@@ -70,5 +88,12 @@
         app:iconSpaceReserved="false"
         app:singleLineTitle="false"
         app:useSimpleSummaryProvider="true" />
+
+    <Preference
+        android:key="player_buffer_reset"
+        android:summary="@string/tv_buffer_reset_default_summary"
+        android:title="@string/tv_buffer_reset_default"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false" />
 
 </androidx.preference.PreferenceScreen>

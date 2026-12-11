@@ -151,6 +151,8 @@ class ChatViewModel(
     var pollTimer: Timer? = null
     val prediction = MutableStateFlow<Prediction?>(null)
     var predictionClosed = false
+    var predictionActiveTimerId: String? = null
+    var predictionAutoHiddenId: String? = null
     val predictionSecondsLeft = MutableStateFlow<Int?>(null)
     var predictionTimer: Timer? = null
     private val _streamInfo = MutableStateFlow<PubSubUtils.StreamInfo?>(null)
@@ -1881,7 +1883,7 @@ class ChatViewModel(
             val showRaids = applicationContext.prefs().getBoolean(C.CHAT_RAIDS_SHOW, true) ||
                 applicationContext.prefs().getBoolean(C.CHAT_RAIDS_AUTO_SWITCH, true)
             val showPolls = applicationContext.prefs().getBoolean(C.CHAT_POLLS_SHOW, true) || isTvDevice
-            val showPredictions = applicationContext.prefs().getBoolean(C.CHAT_PREDICTIONS_SHOW, true) ||
+            val showPredictions = C.getChatPredictionsMode(applicationContext.prefs()) != 0 ||
                 C.getTvPredictionsPopupMode(applicationContext.prefs()) != 0 || isTvDevice
             val primaryGqlToken = gqlHeaders[C.HEADER_TOKEN]?.removePrefix("OAuth ")?.takeIf { it.isNotBlank() }
             val primaryGqlClientId = gqlHeaders[C.HEADER_CLIENT_ID]?.takeIf { it.isNotBlank() }
@@ -2027,6 +2029,8 @@ class ChatViewModel(
         pollTimer?.cancel()
         usedPredictionId = null
         predictionClosed = true
+        predictionActiveTimerId = null
+        predictionAutoHiddenId = null
         predictionSecondsLeft.value = null
         predictionTimer?.cancel()
         viewModelScope.launch {
@@ -2629,6 +2633,8 @@ class ChatViewModel(
                     if (it.id != usedPredictionId) {
                         usedPredictionId = it.id
                         predictionClosed = false
+                        predictionActiveTimerId = null
+                        predictionAutoHiddenId = null
                         predictionTimeoutJob?.cancel()
                         if (it.createdAt != null && it.predictionWindowSeconds != null) {
                             val secondsLeft = ((((it.createdAt + (it.predictionWindowSeconds * 1000)) - System.currentTimeMillis())) / 1000).toInt()
@@ -3072,12 +3078,17 @@ class ChatViewModel(
         }
     }
 
-    fun startPredictionTimeout(hide: () -> Unit) {
+    fun startPredictionTimeout(delaySeconds: Int = 20, hide: () -> Unit) {
         predictionTimeoutJob?.cancel()
         predictionTimeoutJob = viewModelScope.launch {
-            delay(20.seconds)
+            delay(delaySeconds.seconds)
             hide()
         }
+    }
+
+    fun cancelPredictionTimeout() {
+        predictionTimeoutJob?.cancel()
+        predictionTimeoutJob = null
     }
 
     fun send(message: CharSequence, replyId: String?, networkLibrary: String?, gqlHeaders: Map<String, String>, helixHeaders: Map<String, String>, accountId: String?, channelId: String?, channelLogin: String?, useApiCommands: Boolean, useApiChatMessages: Boolean, enableIntegrity: Boolean) {

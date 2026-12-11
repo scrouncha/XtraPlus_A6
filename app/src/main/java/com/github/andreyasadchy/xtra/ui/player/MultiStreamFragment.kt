@@ -110,6 +110,9 @@ class MultiStreamFragment : Fragment() {
         var offlinePollJob: kotlinx.coroutines.Job? = null
         var isOffline = false
         var resolvedChannelId: String? = null
+        var lastRenderedFrames: Int = -1
+        var freezeStallTicks: Int = 0
+        var lastFreezeRecoveryAt: Long = 0L
         val effectiveChannelId: String?
             get() = stream.channelId?.takeIf { it.isNotBlank() } ?: resolvedChannelId?.takeIf { it.isNotBlank() }
     }
@@ -241,7 +244,14 @@ class MultiStreamFragment : Fragment() {
         stacked2 = prefs.getBoolean(C.TV_MULTISTREAM_2_STACKED, false)
         swapSideChats2 = prefs.getBoolean(C.TV_MULTISTREAM_2_SWAP_CHATS, false)
         val streams = BundleCompat.getParcelableArrayList(requireArguments(), KEY_STREAMS, Stream::class.java).orEmpty().take(MAX)
-        streams.forEach { addTile(it) }
+        // Add all tiles first so updateVideoSizes() caps every tile with the final stream count
+        // before any MediaCodec decoder starts, then stagger playback by 350ms to prevent HAL deadlocks (e.g. Amlogic).
+        streams.forEach { addTile(it, autoLoad = false) }
+        updateVideoSizes()
+        tiles.forEachIndexed { index, tile ->
+            loadStream(tile, initialDelayMs = index * TILE_START_STAGGER_MS)
+        }
+        applySound()
         // the dimming of the streams covers the cells and their chats (the panels are over it, not dimmed)
         com.github.andreyasadchy.xtra.ui.tv.TvDim.addListener(dimListener)
         com.github.andreyasadchy.xtra.ui.tv.TvDim.apply(root)
@@ -251,6 +261,54 @@ class MultiStreamFragment : Fragment() {
         root.post {
             layoutTiles()
             tiles.firstOrNull()?.view?.requestFocus()
+        }
+        // Anti-freeze watchdog: detects hardware decoder stalls (static frame in STATE_READY with 0 new frames for >= 6s)
+        // and recovers the tile cleanly without freezing the box.
+        viewLifecycleOwner.lifecycleScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(FREEZE_WATCHDOG_INTERVAL_MS)
+                if (pausedByAudioFocus || leaveMuted || !isAdded) {
+                    tiles.forEach { it.freezeStallTicks = 0 }
+                    continue
+                }
+                val now = android.os.SystemClock.elapsedRealtime()
+                for (tile in tiles.toList()) {
+                    val login = tile.stream.channelLogin ?: continue
+                    val p = tile.player
+                    if (tile.isOffline || tile.playJob?.isActive == true || tile.recoveryJob?.isActive == true) {
+                        tile.freezeStallTicks = 0
+                        tile.lastRenderedFrames = -1
+                        continue
+                    }
+                    if (p.playbackState == Player.STATE_READY && p.playWhenReady) {
+                        val rendered = p.videoDecoderCounters?.renderedOutputBufferCount ?: -1
+                        if (rendered >= 0) {
+                            if (tile.lastRenderedFrames >= 0 && rendered == tile.lastRenderedFrames) {
+                                tile.freezeStallTicks++
+                                if (tile.freezeStallTicks >= FREEZE_STALL_TICKS_THRESHOLD &&
+                                    now - tile.lastFreezeRecoveryAt >= FREEZE_RECOVERY_COOLDOWN_MS
+                                ) {
+                                    tile.freezeStallTicks = 0
+                                    tile.lastRenderedFrames = -1
+                                    tile.lastFreezeRecoveryAt = now
+                                    if (!stepDownOnDecoderFailure(tile, login)) {
+                                        p.stop()
+                                        p.clearVideoSurface()
+                                        tile.texture?.let { p.setVideoTextureView(it) }
+                                        playStream(login, p, tile, backup = tile.onBackup)
+                                    }
+                                }
+                            } else {
+                                tile.freezeStallTicks = 0
+                                tile.lastRenderedFrames = rendered
+                            }
+                        }
+                    } else {
+                        tile.freezeStallTicks = 0
+                        tile.lastRenderedFrames = -1
+                    }
+                }
+            }
         }
         // statistics of the home: counted once (not multiplied by the number of tiles) for the main / focused stream
         viewLifecycleOwner.lifecycleScope.launch {
@@ -319,7 +377,7 @@ class MultiStreamFragment : Fragment() {
         }
     }
 
-    private fun addTile(stream: Stream): Tile {
+    private fun addTile(stream: Stream, autoLoad: Boolean = true): Tile {
         com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.recordLiveStreamSession(
             context = requireContext(),
             channelId = stream.channelId,
@@ -417,10 +475,25 @@ class MultiStreamFragment : Fragment() {
             .setBufferDurationsMs(6_000, 14_000, 1_000, 2_000)
             .setBackBuffer(0, false)
             .build()
+        val compatDecoder = TvMultiStreamQuality.isCompatDecoderEnabled(requireContext())
+        val useSoftwareSecondaryVideo = compatDecoder && tiles.isNotEmpty()
         val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(requireContext())
             .setEnableDecoderFallback(true)
+            .apply {
+                if (useSoftwareSecondaryVideo) {
+                    setMediaCodecSelector(softwareFirstVideoCodecSelector)
+                }
+            }
+        var tileRef: Tile? = null
         val player = ExoPlayer.Builder(requireContext(), renderersFactory)
             .setLoadControl(tileLoadControl)
+            .setLivePlaybackSpeedControl(
+                ExoPlayerService.createAuxiliaryLivePlaybackSpeedControl(
+                    context = requireContext(),
+                    isExperimentalVod = { tileRef?.experimentalVodActive == true },
+                    isAdBreakActive = { tileRef?.onBackup == true },
+                )
+            )
             .setHandleAudioBecomingNoisy(false)
             .setVideoChangeFrameRateStrategy(androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
             .build().apply {
@@ -430,6 +503,7 @@ class MultiStreamFragment : Fragment() {
                 setVideoTextureView(texture)
             }
         val tile = Tile(stream, tileView, player, label, adBadge, infoContainer, infoTop, infoTitle)
+        tileRef = tile
         // the frame and the name show as the others do (hidden a few seconds after the last key)
         label.alpha = chromeAlpha
         infoContainer.alpha = chromeAlpha
@@ -528,8 +602,11 @@ class MultiStreamFragment : Fragment() {
                 true
             } else false
         }
-        loadStream(tile)
-        applySound()
+        if (autoLoad) {
+            updateVideoSizes()
+            loadStream(tile)
+            applySound()
+        }
         return tile
     }
 
@@ -666,6 +743,33 @@ class MultiStreamFragment : Fragment() {
     }
 
     /**
+     * Software-first video decoder selector used on secondary tiles only when the user enables
+     * MultiStream Decoder Compatibility Mode (prevents single-decoder Amlogic/Ugoos boxes from freezing).
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private val softwareFirstVideoCodecSelector =
+        androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            val all = androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+                .getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+            if (mimeType.startsWith("video/", ignoreCase = true) && all.size > 1) {
+                val software = all.filter { info ->
+                    info.softwareOnly ||
+                        !info.hardwareAccelerated ||
+                        info.name.startsWith("c2.android.", ignoreCase = true) ||
+                        info.name.startsWith("OMX.google.", ignoreCase = true)
+                }
+                if (software.isNotEmpty()) {
+                    val hardware = all.filterNot { it in software }
+                    software + hardware
+                } else {
+                    all
+                }
+            } else {
+                all
+            }
+        }
+
+    /**
      * Quality of each stream by its size on the screen, the highest one up to it (the choice of the player would stay
      * low with the low latency of Twitch): 2 streams and the big one of the focus/mosaic mode at full quality, the small ones
      * 480p, grid of 3 or 4 720p. A stream that stops for real goes one step down, and back up later.
@@ -675,6 +779,9 @@ class MultiStreamFragment : Fragment() {
         val hasBig = isFocusLayout() || isMosaicLayout()
         val big = if (hasBig) bigTile() else null
         val ladder = TvMultiStreamQuality.LADDER_DESC
+        val compatDecoder = TvMultiStreamQuality.isCompatDecoderEnabled(ctx)
+        val compatSecondary = if (compatDecoder) TvMultiStreamQuality.compatSecondaryCap(tiles.size) else null
+        val primaryTile = tiles.firstOrNull()
         tiles.forEach { tile ->
             val override = tile.qualityOverrideHeight
             val effectiveCap = if (override != null) {
@@ -689,7 +796,15 @@ class MultiStreamFragment : Fragment() {
                 val startIdx = ladder.indexOf(baseCap).takeIf { it >= 0 } ?: 0
                 ladder.getOrElse(startIdx + tile.qualityStepsDown) { ladder.last() }
             }
-            val spec = TvMultiStreamQuality.specOf(effectiveCap)
+            val rawSpec = TvMultiStreamQuality.specOf(effectiveCap)
+            val spec = if (compatSecondary != null && override == null && tile !== primaryTile) {
+                TvMultiStreamQuality.CapSpec(
+                    maxHeight = minOf(rawSpec.maxHeight, compatSecondary.maxHeight),
+                    maxFrameRate = minOf(rawSpec.maxFrameRate, compatSecondary.maxFrameRate),
+                )
+            } else {
+                rawSpec
+            }
             if (tile.player.trackSelectionParameters.maxVideoHeight != spec.maxHeight ||
                 tile.player.trackSelectionParameters.maxVideoFrameRate != spec.maxFrameRate ||
                 !tile.player.trackSelectionParameters.forceHighestSupportedBitrate
@@ -809,6 +924,9 @@ class MultiStreamFragment : Fragment() {
 
             val streamOverrideState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(tile.qualityOverrideHeight) }
             val profileState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(TvMultiStreamQuality.profile(context)) }
+            val compatDecoderState = androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(TvMultiStreamQuality.isCompatDecoderEnabled(context))
+            }
             val groupSavedState = androidx.compose.runtime.remember {
                 androidx.compose.runtime.mutableStateOf(
                     groupId.isNotEmpty() && com.github.andreyasadchy.xtra.ui.tv.TvMultiStreamGroups.isSaved(context, currentStreams)
@@ -833,7 +951,7 @@ class MultiStreamFragment : Fragment() {
             val hasCustomCapsBtn = profileState.value == TvMultiStreamQuality.PROFILE_CUSTOM
             val hasAddStream = streamCount < MAX
             val hasSaveGroup = groupId.isNotEmpty()
-            val tab2Count = 2 +
+            val tab2Count = 3 +
                 (if (hasCustomCapsBtn) 1 else 0) +
                 1 +
                 (if (hasAddStream) 1 else 0) +
@@ -1234,6 +1352,29 @@ class MultiStreamFragment : Fragment() {
                             if (view != null) {
                                 tiles.forEach { resetQualityStepDown(it) }
                                 updateVideoSizes()
+                            }
+                        }
+
+                        val compatOptions = listOf(
+                            getString(R.string.tv_multistream_compat_decoder_off),
+                            getString(R.string.tv_multistream_compat_decoder_on),
+                        )
+                        SelectorRow(
+                            label = getString(R.string.tv_multistream_compat_decoder),
+                            options = compatOptions,
+                            selected = if (compatDecoderState.value) 1 else 0,
+                            icon = R.drawable.tv_ic_tune,
+                            compact = true,
+                            modifier = androidx.compose.ui.Modifier.rowFocus(r++, tab2Count),
+                        ) { idx ->
+                            val enabled = idx == 1
+                            if (compatDecoderState.value != enabled) {
+                                compatDecoderState.value = enabled
+                                prefs.edit().putBoolean(C.TV_MULTISTREAM_COMPAT_DECODER, enabled).apply()
+                                dismiss()
+                                if (view != null) {
+                                    reloadTilesForCompatDecoder()
+                                }
                             }
                         }
 
@@ -1928,6 +2069,11 @@ class MultiStreamFragment : Fragment() {
                     updateVideoSizes()
                 }
             },
+            onCompatDecoderChanged = {
+                if (view != null) {
+                    reloadTilesForCompatDecoder()
+                }
+            },
             onChanged = {
                 if (view != null) {
                     tiles.forEach { resetQualityStepDown(it) }
@@ -1935,6 +2081,56 @@ class MultiStreamFragment : Fragment() {
                 }
             },
         )
+    }
+
+    /**
+     * Releases all current tile players and recreates them cleanly so toggling Decoder Compatibility Mode
+     * immediately switches secondary tiles between hardware and software video decoding + H.264.
+     */
+    private fun reloadTilesForCompatDecoder() {
+        if (view == null || tiles.isEmpty()) return
+        val snapshotStreams = tiles.map { it.stream }
+        val snapshotOverrides = tiles.associate { (it.stream.channelLogin?.lowercase() ?: "") to it.qualityOverrideHeight }
+        val focusedLogin = selectedTile?.stream?.channelLogin
+        val oldTiles = tiles.toList()
+        oldTiles.forEach { oldTile ->
+            oldTile.adPulseAnimator?.cancel()
+            oldTile.adPulseAnimator = null
+            oldTile.stateListener?.let { oldTile.player.removeListener(it) }
+            oldTile.stateListener = null
+            oldTile.adListener?.let { oldTile.player.removeListener(it) }
+            oldTile.adListener = null
+            oldTile.recoveryJob?.cancel()
+            oldTile.playJob?.cancel()
+            oldTile.expUpgradeJob?.cancel()
+            oldTile.backJob?.cancel()
+            oldTile.raiseJob?.cancel()
+            oldTile.infoJob?.cancel()
+            oldTile.chatProbeJob?.cancel()
+            oldTile.offlinePollJob?.cancel()
+            oldTile.offlineOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            oldTile.dynamicsProcessing?.let { runCatching { it.release() } }
+            oldTile.dynamicsProcessing = null
+            runCatching { oldTile.player.release() }
+            oldTile.chatContainer?.let { removeChat(it) }
+            oldTile.chatContainer = null
+            root.removeView(oldTile.view)
+        }
+        tiles.clear()
+        selectedTile = null
+        snapshotStreams.forEach { stream ->
+            val added = addTile(stream)
+            val overrideCap = snapshotOverrides[stream.channelLogin?.lowercase() ?: ""]
+            if (overrideCap != null) {
+                added.qualityOverrideHeight = overrideCap
+            }
+        }
+        layoutTiles()
+        updateVideoSizes()
+        updateChats()
+        updateCellChat()
+        val toFocus = tiles.firstOrNull { it.stream.channelLogin.equals(focusedLogin, ignoreCase = true) } ?: tiles.firstOrNull()
+        toFocus?.view?.requestFocus()
     }
 
     /** Live alert shortcut: adds [stream] directly to the active multi-stream when a slot is free. */
@@ -2424,7 +2620,7 @@ class MultiStreamFragment : Fragment() {
         root.removeView(container)
     }
 
-    private fun loadStream(tile: Tile) {
+    private fun loadStream(tile: Tile, initialDelayMs: Long = 0L) {
         val login = tile.stream.channelLogin ?: return
         val player = tile.player
         // the newest picture of the stream until its video comes
@@ -2440,6 +2636,8 @@ class MultiStreamFragment : Fragment() {
             ) { view != null && tile in tiles && tile.stream.channelLogin == login && (tile.texture?.alpha ?: 1f) < 1f }
         }
         tile.playingSince = 0L
+        tile.lastRenderedFrames = -1
+        tile.freezeStallTicks = 0
         tile.qualityStepsDown = 0
         tile.stops.clear()
         tile.raiseJob?.cancel()
@@ -2489,7 +2687,7 @@ class MultiStreamFragment : Fragment() {
         tile.recoveryJob?.cancel()
         tile.recoveryJob = null
         tile.recoveryAttempt = 0
-        playStream(login, player, tile)
+        playStream(login, player, tile, initialDelayMs = initialDelayMs)
         // the stream ended (no more playlist, or the end of it): it leaves the multi-stream after a few seconds
         val stateListener = object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -2729,7 +2927,7 @@ class MultiStreamFragment : Fragment() {
      * When Experimental VOD Adblock is enabled, resolves the streamer's ongoing `index-dvr.m3u8` at ~30 s behind live,
      * falling back automatically to Swap (VAFT) when the channel has no VOD or while a brand-new live builds its VOD.
      */
-    private fun playStream(login: String, player: ExoPlayer, tile: Tile, backup: Boolean = false) {
+    private fun playStream(login: String, player: ExoPlayer, tile: Tile, backup: Boolean = false, initialDelayMs: Long = 0L) {
         // a new playlist (start, ad blocker): its first seconds do not count as stops
         tile.playingSince = 0L
         tile.playJob?.cancel()
@@ -2739,6 +2937,12 @@ class MultiStreamFragment : Fragment() {
             tile.expUpgradeJob = null
         }
         tile.playJob = viewLifecycleOwner.lifecycleScope.launch {
+            if (initialDelayMs > 0L) {
+                kotlinx.coroutines.delay(initialDelayMs)
+                if (view == null || tile !in tiles || tile.stream.channelLogin != login) {
+                    return@launch
+                }
+            }
             val context = context ?: return@launch
             val app = context.applicationContext as com.github.andreyasadchy.xtra.XtraApp
             if (!backup && com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isExperimentalEnabled(context)) {
@@ -2773,6 +2977,7 @@ class MultiStreamFragment : Fragment() {
                             vod.masterUri,
                             slidingWindowOnly = true,
                             createdAtMs = vod.createdAtMs,
+                            allowCustomLiveSpeed = true,
                         )
                     )
                     player.repeatMode = Player.REPEAT_MODE_OFF
@@ -2792,9 +2997,16 @@ class MultiStreamFragment : Fragment() {
                 tile.experimentalCreatedAtMs = null
             }
             val swapEnabled = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapAdblockEnabled(context)
+            val compatDecoder = TvMultiStreamQuality.isCompatDecoderEnabled(context)
             val normal = if (!backup) {
                 try {
-                    ExoPlayerService.loadStreamPlaylistUrl(app, app.xtraModule, login, allowSwapPlus = false)
+                    ExoPlayerService.loadStreamPlaylistUrl(
+                        app,
+                        app.xtraModule,
+                        login,
+                        supportedCodecsOverride = if (compatDecoder) "h264" else null,
+                        allowSwapPlus = false,
+                    )
                 } catch (e: Exception) {
                     null
                 }
@@ -2826,10 +3038,16 @@ class MultiStreamFragment : Fragment() {
     }
 
     private fun buildTileLiveMediaItem(url: String): MediaItem {
-        return MediaItem.Builder()
+        val builder = MediaItem.Builder()
             .setUri(url)
             .setMimeType(MimeTypes.APPLICATION_M3U8)
-            .build()
+        context?.let { ctx ->
+            val (minSpeed, maxSpeed) = ExoPlayerService.resolveConfiguredLiveSpeedBounds(ctx)
+            if (minSpeed != null || maxSpeed != null) {
+                builder.setLiveConfiguration(ExoPlayerService.buildLiveConfiguration(ctx, swapPlusActiveOverride = false))
+            }
+        }
+        return builder.build()
     }
 
     private fun scheduleTileExperimentalUpgrade(
@@ -2878,6 +3096,7 @@ class MultiStreamFragment : Fragment() {
                                 vod.masterUri,
                                 slidingWindowOnly = true,
                                 createdAtMs = vod.createdAtMs,
+                                allowCustomLiveSpeed = true,
                             )
                         )
                         tile.player.repeatMode = Player.REPEAT_MODE_OFF
@@ -3290,6 +3509,14 @@ class MultiStreamFragment : Fragment() {
         private const val MAX = 6
         /** Time the frame of the selected stream and the names stay after the last key. */
         private const val CHROME_HIDE_MS = 5000L
+        /** Stagger between concurrent initial tile starts so hardware MediaCodec HALs don't deadlock. */
+        private const val TILE_START_STAGGER_MS = 350L
+        /** Periodic watchdog interval to detect a frozen decoder (static frame while audio/chat stay active). */
+        private const val FREEZE_WATCHDOG_INTERVAL_MS = 3_000L
+        /** Consecutive watchdog ticks with zero newly rendered frames before stepping down or reloading. */
+        private const val FREEZE_STALL_TICKS_THRESHOLD = 2
+        /** Minimum time between freeze-recovery actions on the same tile. */
+        private const val FREEZE_RECOVERY_COOLDOWN_MS = 15_000L
         private val DIRECTIONS = mapOf(
             KeyEvent.KEYCODE_DPAD_UP to View.FOCUS_UP,
             KeyEvent.KEYCODE_DPAD_DOWN to View.FOCUS_DOWN,

@@ -197,14 +197,23 @@ object TvExperimentalAdblock {
         }
     }
 
-    fun liveConfiguration(): MediaItem.LiveConfiguration =
-        MediaItem.LiveConfiguration.Builder()
+    fun liveConfiguration(
+        context: Context? = null,
+        allowCustomLiveSpeed: Boolean = false,
+    ): MediaItem.LiveConfiguration {
+        val (minSpeed, maxSpeed) = if (allowCustomLiveSpeed && context != null) {
+            com.github.andreyasadchy.xtra.ui.player.ExoPlayerService.resolveConfiguredLiveSpeedBounds(context)
+        } else {
+            null to null
+        }
+        return MediaItem.LiveConfiguration.Builder()
             .setTargetOffsetMs(TARGET_OFFSET_MS)
             .setMinOffsetMs(MIN_OFFSET_MS)
             .setMaxOffsetMs(MAX_OFFSET_MS)
-            .setMinPlaybackSpeed(1.0f)
-            .setMaxPlaybackSpeed(1.0f)
+            .setMinPlaybackSpeed(minSpeed ?: 1.0f)
+            .setMaxPlaybackSpeed(maxSpeed ?: 1.0f)
             .build()
+    }
 
     @OptIn(UnstableApi::class)
     fun buildMediaSource(
@@ -213,6 +222,7 @@ object TvExperimentalAdblock {
         uri: Uri,
         slidingWindowOnly: Boolean = false,
         createdAtMs: Long? = null,
+        allowCustomLiveSpeed: Boolean = false,
     ): HlsMediaSource {
         val networkLibrary = context.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
         val httpFactory = when {
@@ -255,7 +265,7 @@ object TvExperimentalAdblock {
         val mediaItem = MediaItem.Builder()
             .setUri(uri)
             .setMimeType(MimeTypes.APPLICATION_M3U8)
-            .setLiveConfiguration(liveConfiguration())
+            .setLiveConfiguration(liveConfiguration(context, allowCustomLiveSpeed = allowCustomLiveSpeed))
             .build()
         val audioSession = TvVodAudioRecovery.createSession(context, publishToUi = !slidingWindowOnly)
         val prober = TvVodAudioRecovery.createOkHttpProber(xtraModule.okHttpClient.value)

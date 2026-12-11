@@ -881,7 +881,7 @@ object TvHomeRows {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     AsyncImage(
-                                        model = game.boxArt,
+                                        model = rememberSizedImageRequest(game.boxArt, 120, 160),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier

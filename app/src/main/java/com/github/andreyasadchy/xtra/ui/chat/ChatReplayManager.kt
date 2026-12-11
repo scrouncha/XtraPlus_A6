@@ -34,6 +34,8 @@ class ChatReplayManager(
     private val listener: Listener,
 ) {
     private val list = ArrayDeque<VideoChatMessage>()
+    private val emittedIdOrder = ArrayDeque<String>()
+    private val emittedIdSet = HashSet<String>()
     private var cursor: String? = null
     private var hasMorePages = true
     private var started = false
@@ -44,8 +46,11 @@ class ChatReplayManager(
     private var watchdogJob: Job? = null
     private var lastCheckedPosition = 0L
     private var lastReloadPosition = 0L
+    private var lastProbePosMs = Long.MIN_VALUE
+    private var lastProbeElapsedMs = 0L
     private var playbackSpeed: Float? = null
     private var consecutiveErrors = 0
+    private var cursorFailures = 0
     var isActive = true
 
     private sealed interface PageResult {
@@ -58,10 +63,41 @@ class ChatReplayManager(
         data object Failure : PageResult
     }
 
+    private fun clearEmittedHistory() {
+        emittedIdOrder.clear()
+        emittedIdSet.clear()
+    }
+
+    private fun markEmittedIfNew(id: String?): Boolean {
+        if (id.isNullOrBlank()) return true
+        if (!emittedIdSet.add(id)) return false
+        emittedIdOrder.addLast(id)
+        while (emittedIdOrder.size > MAX_TRACKED_EMITTED_IDS) {
+            emittedIdSet.remove(emittedIdOrder.removeFirst())
+        }
+        return true
+    }
+
+    private fun appendDedupedToQueue(messages: List<VideoChatMessage>): Int {
+        if (messages.isEmpty()) return 0
+        val queuedIds = if (list.isEmpty()) null else list.mapNotNullTo(HashSet()) { it.id }
+        var added = 0
+        for (msg in messages) {
+            val id = msg.id
+            if (!id.isNullOrBlank() && (id in emittedIdSet || (queuedIds != null && id in queuedIds))) {
+                continue
+            }
+            list.addLast(msg)
+            if (!id.isNullOrBlank()) queuedIds?.add(id)
+            added++
+        }
+        return added
+    }
+
     /**
      * Starts a lightweight 1s main-thread watchdog that automatically starts VOD replay as soon as
      * the player reports a position, and self-heals after long pauses, screensaver wake-ups,
-     * mini-player transitions, or missed seek callbacks.
+     * mini-player transitions, cursor failures, or missed seek callbacks.
      */
     fun startWhenReady() {
         if (!isActive) return
@@ -108,6 +144,9 @@ class ChatReplayManager(
             while (isActive && this@ChatReplayManager.isActive) {
                 delay(1000.milliseconds)
                 if (!isActive || !this@ChatReplayManager.isActive) break
+                if (isLoading && loadJob?.isActive != true) {
+                    isLoading = false
+                }
                 val pos = getCurrentPosition() ?: continue
                 getCurrentSpeed()?.let { spd ->
                     if (playbackSpeed != spd) {
@@ -126,18 +165,48 @@ class ChatReplayManager(
                 }
                 lastCheckedPosition = pos
                 if (!isLoading) {
-                    if (list.isNotEmpty() && messageJob?.isActive != true) {
-                        startJob()
-                    } else if (list.isEmpty() && messageJob?.isActive != true) {
-                        if (!cursor.isNullOrBlank() && hasMorePages) {
+                    if (list.isNotEmpty()) {
+                        if (messageJob?.isActive != true) {
+                            startJob()
+                        }
+                        if (list.size <= 25 && !cursor.isNullOrBlank() && hasMorePages) {
                             loadNextPage(loadGeneration)
-                        } else if (consecutiveErrors > 0) {
-                            resetAndLoad(pos, includeContext = false, clearExistingUi = false)
+                        }
+                    } else if (messageJob?.isActive != true) {
+                        if (!cursor.isNullOrBlank() && hasMorePages && cursorFailures <= MAX_CURSOR_RETRIES) {
+                            loadNextPage(loadGeneration)
+                        } else {
+                            val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                            if (shouldRecoverStalledByOffset(
+                                    currentPosMs = pos,
+                                    lastProbePosMs = lastProbePosMs,
+                                    nowElapsedMs = nowElapsed,
+                                    lastProbeElapsedMs = lastProbeElapsedMs,
+                                    consecutiveErrors = consecutiveErrors,
+                                )
+                            ) {
+                                recoverByOffsetInPlace(pos)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    private fun recoverByOffsetInPlace(currentPosition: Long) {
+        lastCheckedPosition = currentPosition
+        lastReloadPosition = currentPosition
+        lastProbePosMs = currentPosition
+        lastProbeElapsedMs = android.os.SystemClock.elapsedRealtime()
+        cursor = null
+        hasMorePages = true
+        cursorFailures = 0
+        loadByOffset(
+            targetOffsetMs = (currentPosition + startTime).coerceAtLeast(0L),
+            includeContext = false,
+            gen = loadGeneration,
+        )
     }
 
     fun stop() {
@@ -182,6 +251,8 @@ class ChatReplayManager(
         val gen = loadGeneration
         lastCheckedPosition = currentPosition
         lastReloadPosition = currentPosition
+        lastProbePosMs = currentPosition
+        lastProbeElapsedMs = android.os.SystemClock.elapsedRealtime()
         playbackSpeed = getCurrentSpeed() ?: playbackSpeed
         loadJob?.cancel()
         messageJob?.cancel()
@@ -190,7 +261,9 @@ class ChatReplayManager(
         cursor = null
         hasMorePages = true
         consecutiveErrors = 0
+        cursorFailures = 0
         if (clearExistingUi) {
+            clearEmittedHistory()
             coroutineScope.launch {
                 listener.clearMessages()
             }
@@ -211,6 +284,8 @@ class ChatReplayManager(
         loadJob?.cancel()
         cursor = null
         isLoading = true
+        lastProbePosMs = (getCurrentPosition() ?: lastCheckedPosition)
+        lastProbeElapsedMs = android.os.SystemClock.elapsedRealtime()
         val queryOffsetMs = if (includeContext) {
             (targetOffsetMs - CONTEXT_LOOKBACK_MS).coerceAtLeast(0L)
         } else {
@@ -218,18 +293,25 @@ class ChatReplayManager(
         }
         val queryOffsetSec = (queryOffsetMs / 1000L).toInt()
         loadJob = coroutineScope.launch {
-            val result = fetchPageIo(offsetSec = queryOffsetSec, pageCursor = null)
+            val result = try {
+                fetchPageIo(offsetSec = queryOffsetSec, pageCursor = null)
+            } finally {
+                if (gen == loadGeneration) {
+                    isLoading = false
+                }
+            }
             if (!isActive || !this@ChatReplayManager.isActive || gen != loadGeneration) return@launch
-            isLoading = false
             when (result) {
                 PageResult.IntegrityRequired -> {
                     listener.getIntegrityToken()
+                    scheduleRetry(gen, fromCursor = false, fallbackOffsetMs = targetOffsetMs)
                 }
                 PageResult.Failure -> {
                     scheduleRetry(gen, fromCursor = false, fallbackOffsetMs = targetOffsetMs)
                 }
                 is PageResult.Success -> {
                     consecutiveErrors = 0
+                    cursorFailures = 0
                     cursor = if (result.hasNextPage && !result.nextCursor.isNullOrBlank()) result.nextCursor else null
                     hasMorePages = cursor != null
                     val nowOffsetMs = ((getCurrentPosition() ?: lastReloadPosition) + startTime).coerceAtLeast(targetOffsetMs)
@@ -242,7 +324,9 @@ class ChatReplayManager(
                                 continue
                             }
                             if (off == null || off <= nowOffsetMs) {
-                                contextItems.add(toChatMessage(msg))
+                                if (markEmittedIfNew(msg.id)) {
+                                    contextItems.add(toChatMessage(msg))
+                                }
                             } else {
                                 futureItems.add(msg)
                             }
@@ -251,8 +335,8 @@ class ChatReplayManager(
                             listener.onReplayBatch(contextItems.takeLast(MAX_CONTEXT_MESSAGES))
                         }
                         messageJob?.cancel()
-                        list.addAll(futureItems)
-                        if (futureItems.isEmpty() && result.messages.isNotEmpty() && hasMorePages) {
+                        appendDedupedToQueue(futureItems)
+                        if (list.isEmpty() && result.messages.isNotEmpty() && hasMorePages) {
                             val lastOff = result.messages.lastOrNull()?.let { messageOffsetMs(it) } ?: nowOffsetMs
                             if (nowOffsetMs - lastOff > 4_000L) {
                                 // Dense chat (>100 messages inside lookback window): jump straight to current second
@@ -270,7 +354,11 @@ class ChatReplayManager(
                             off == null || off >= targetOffsetMs - 1_000L
                         }
                         messageJob?.cancel()
-                        list.addAll(filtered)
+                        appendDedupedToQueue(filtered)
+                        if (list.isEmpty() && result.messages.isNotEmpty() && hasMorePages) {
+                            loadNextPage(gen)
+                            return@launch
+                        }
                         startJob()
                     }
                 }
@@ -284,22 +372,45 @@ class ChatReplayManager(
         loadJob?.cancel()
         isLoading = true
         loadJob = coroutineScope.launch {
-            val result = fetchPageIo(offsetSec = null, pageCursor = nextCursor)
+            val result = try {
+                fetchPageIo(offsetSec = null, pageCursor = nextCursor)
+            } finally {
+                if (gen == loadGeneration) {
+                    isLoading = false
+                }
+            }
             if (!isActive || !this@ChatReplayManager.isActive || gen != loadGeneration) return@launch
-            isLoading = false
             when (result) {
                 PageResult.IntegrityRequired -> {
                     listener.getIntegrityToken()
+                    cursorFailures++
+                    scheduleRetry(gen, fromCursor = true, fallbackOffsetMs = null)
                 }
                 PageResult.Failure -> {
+                    cursorFailures++
                     scheduleRetry(gen, fromCursor = true, fallbackOffsetMs = null)
                 }
                 is PageResult.Success -> {
                     consecutiveErrors = 0
-                    cursor = if (result.hasNextPage && !result.nextCursor.isNullOrBlank()) result.nextCursor else null
-                    hasMorePages = cursor != null
-                    list.addAll(result.messages)
-                    if (messageJob?.isActive != true) {
+                    val next = if (result.hasNextPage && !result.nextCursor.isNullOrBlank() && result.nextCursor != nextCursor) {
+                        result.nextCursor
+                    } else {
+                        null
+                    }
+                    cursor = next
+                    hasMorePages = next != null
+                    val added = appendDedupedToQueue(result.messages)
+                    if (added > 0) {
+                        cursorFailures = 0
+                        lastProbePosMs = getCurrentPosition() ?: lastCheckedPosition
+                        lastProbeElapsedMs = android.os.SystemClock.elapsedRealtime()
+                    } else {
+                        // Cursor returned empty or only already-emitted messages: reset probe baseline so watchdog
+                        // can cleanly advance by video offset if pagination ended prematurely.
+                        lastProbePosMs = getCurrentPosition() ?: lastCheckedPosition
+                        lastProbeElapsedMs = android.os.SystemClock.elapsedRealtime()
+                    }
+                    if (messageJob?.isActive != true && list.isNotEmpty()) {
                         startJob()
                     }
                 }
@@ -313,12 +424,22 @@ class ChatReplayManager(
         loadJob = coroutineScope.launch {
             delay(backoffMs.milliseconds)
             if (!isActive || !this@ChatReplayManager.isActive || gen != loadGeneration || isLoading) return@launch
-            if (fromCursor && !cursor.isNullOrBlank() && hasMorePages) {
+            if (fromCursor && shouldRetryCursorOnFailure(cursorFailures, cursor, hasMorePages)) {
                 loadNextPage(gen)
-            } else if (list.isEmpty()) {
-                val retryOffsetMs = getCurrentPosition()?.let { (it + startTime).coerceAtLeast(0L) }
+            } else {
+                // Cursor failed repeatedly (expired/rejected by Twitch) or offset load failed: reload cleanly by
+                // current playback offset (or end of buffered queue) without wiping already-displayed messages.
+                cursor = null
+                cursorFailures = 0
+                val currentOffsetMs = getCurrentPosition()?.let { (it + startTime).coerceAtLeast(0L) }
                     ?: fallbackOffsetMs
                     ?: (lastReloadPosition + startTime).coerceAtLeast(0L)
+                val lastBufferedOffsetMs = list.lastOrNull()?.let { messageOffsetMs(it) }
+                val retryOffsetMs = if (lastBufferedOffsetMs != null && lastBufferedOffsetMs > currentOffsetMs) {
+                    lastBufferedOffsetMs
+                } else {
+                    currentOffsetMs
+                }
                 loadByOffset(targetOffsetMs = retryOffsetMs, includeContext = false, gen = gen)
             }
         }
@@ -378,7 +499,7 @@ class ChatReplayManager(
                 }
             }
             val next = edges.lastOrNull()?.cursor?.toString()
-            val hasNext = comments.pageInfo?.hasNextPage == true && !next.isNullOrBlank()
+            val hasNext = resolveHasNextPage(comments.pageInfo?.hasNextPage, next, pageCursor)
             PageResult.Success(messages, next, hasNext)
         } catch (e: CancellationException) {
             throw e
@@ -437,7 +558,7 @@ class ChatReplayManager(
                     }
                 }
                 val next = comments.edges.lastOrNull()?.cursor
-                val hasNext = comments.pageInfo?.hasNextPage == true && !next.isNullOrBlank()
+                val hasNext = resolveHasNextPage(comments.pageInfo?.hasNextPage, next, pageCursor)
                 PageResult.Success(messages, next, hasNext)
             } catch (e: CancellationException) {
                 throw e
@@ -477,7 +598,9 @@ class ChatReplayManager(
                     if (!isActive || !this@ChatReplayManager.isActive) break
                     if (list.firstOrNull() === message) {
                         list.removeFirst()
-                        listener.onChatMessage(toChatMessage(message))
+                        if (markEmittedIfNew(message.id)) {
+                            listener.onChatMessage(toChatMessage(message))
+                        }
                         if (list.size <= 25 && !cursor.isNullOrBlank() && hasMorePages && !isLoading) {
                             loadNextPage(loadGeneration)
                         }
@@ -543,5 +666,52 @@ class ChatReplayManager(
     companion object {
         private const val CONTEXT_LOOKBACK_MS = 12_000L
         private const val MAX_CONTEXT_MESSAGES = 35
+        private const val MAX_TRACKED_EMITTED_IDS = 300
+        internal const val MAX_CURSOR_RETRIES = 1
+        internal const val STALL_RECOVERY_ADVANCE_MS = 10_000L
+        internal const val STALL_RECOVERY_MIN_INTERVAL_MS = 8_000L
+        internal const val ERROR_RECOVERY_MIN_INTERVAL_MS = 4_000L
+
+        /**
+         * Determines whether another comment page can be fetched via cursor.
+         * Treats `null` `hasNextPage` as continuable (matching original Xtra & `VideoDownloadService`),
+         * and rejects blank or repeating cursors so pagination can never spin in place.
+         */
+        internal fun resolveHasNextPage(
+            hasNextPage: Boolean?,
+            nextCursor: String?,
+            previousCursor: String?,
+        ): Boolean = hasNextPage != false && !nextCursor.isNullOrBlank() && nextCursor != previousCursor
+
+        /**
+         * Retries a failed cursor at most [MAX_CURSOR_RETRIES] time(s) for transient hiccups; subsequent
+         * failures drop the cursor and reload cleanly by current playback offset.
+         */
+        internal fun shouldRetryCursorOnFailure(
+            cursorFailures: Int,
+            cursor: String?,
+            hasMorePages: Boolean,
+        ): Boolean = cursorFailures <= MAX_CURSOR_RETRIES && !cursor.isNullOrBlank() && hasMorePages
+
+        /**
+         * Decides whether the watchdog should silently probe by current playback offset when the queue
+         * is empty and cursor pagination is unavailable or exhausted (e.g. premature `hasNextPage = false`
+         * mid-VOD or Live DVR catching up to newly indexed comments). Never fires while playback is paused.
+         */
+        internal fun shouldRecoverStalledByOffset(
+            currentPosMs: Long,
+            lastProbePosMs: Long,
+            nowElapsedMs: Long,
+            lastProbeElapsedMs: Long,
+            consecutiveErrors: Int,
+        ): Boolean {
+            val elapsedSinceProbe = nowElapsedMs - lastProbeElapsedMs
+            if (consecutiveErrors > 0) {
+                return elapsedSinceProbe >= ERROR_RECOVERY_MIN_INTERVAL_MS
+            }
+            if (lastProbePosMs == Long.MIN_VALUE) return true
+            return (currentPosMs - lastProbePosMs) >= STALL_RECOVERY_ADVANCE_MS &&
+                elapsedSinceProbe >= STALL_RECOVERY_MIN_INTERVAL_MS
+        }
     }
 }

@@ -662,7 +662,7 @@ object TvSwitcherRows {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     AsyncImage(
-                                        model = game.boxArt,
+                                        model = com.github.andreyasadchy.xtra.ui.tv.home.rememberSizedImageRequest(game.boxArt, 120, 160),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier

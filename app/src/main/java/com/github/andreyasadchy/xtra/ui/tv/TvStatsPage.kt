@@ -403,7 +403,7 @@ object TvStatsPage {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 9.dp)) {
                     Text("${index + 1}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0x8CFFFFFF), modifier = Modifier.width(16.dp))
                     AsyncImage(
-                        model = item.image,
+                        model = com.github.andreyasadchy.xtra.ui.tv.home.rememberSizedImageRequest(item.image, 96, 96),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF26252C))
@@ -447,7 +447,7 @@ object TvStatsPage {
                 detail.games.forEach { game ->
                     Column(Modifier.width(72.dp)) {
                         AsyncImage(
-                            model = game.image,
+                            model = com.github.andreyasadchy.xtra.ui.tv.home.rememberSizedImageRequest(game.image, 216, 288),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.width(72.dp).height(96.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF26252C))

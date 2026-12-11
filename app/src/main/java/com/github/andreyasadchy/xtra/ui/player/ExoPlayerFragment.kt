@@ -34,6 +34,8 @@ import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.navigation.fragment.findNavController
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.cast.CastManager
+import com.github.andreyasadchy.xtra.cast.CastMediaResolver
 import com.github.andreyasadchy.xtra.model.VideoQuality
 import com.github.andreyasadchy.xtra.ui.game.GameMediaFragmentDirections
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentDirections
@@ -68,18 +70,47 @@ class ExoPlayerFragment : PlayerFragment() {
         binding.dragView.alpha = 1f
         binding.adHideOverlay.alpha = 1f
 
-        binding.playerSurface.visibility = if (hideMain) View.GONE else View.VISIBLE
-        if (!hideMain) {
-            service?.player?.setVideoSurfaceView(binding.playerSurface)
-        }
-        if (secondaryPlayer && !hideMain) {
-            binding.adHideOverlay.visibility = View.GONE
-            binding.secondaryPlayerSurface.visibility = View.VISIBLE
-            service?.secondaryPlayer?.setVideoSurfaceView(binding.secondaryPlayerSurface)
-        } else {
+        if (isVideoMirrored) {
+            service?.player?.clearVideoSurfaceView(binding.playerSurface)
             service?.secondaryPlayer?.clearVideoSurfaceView(binding.secondaryPlayerSurface)
+            binding.playerSurface.visibility = View.GONE
             binding.secondaryPlayerSurface.visibility = View.GONE
-            binding.adHideOverlay.isVisible = service?.isHidingAds == true
+            binding.mirrorTextureView.scaleX = -1f
+            binding.mirrorTextureView.visibility = if (hideMain) View.GONE else View.VISIBLE
+            if (!hideMain) {
+                if (secondaryPlayer) {
+                    binding.adHideOverlay.visibility = View.GONE
+                    service?.player?.clearVideoTextureView(binding.mirrorTextureView)
+                    service?.secondaryPlayer?.setVideoTextureView(binding.mirrorTextureView)
+                } else {
+                    service?.secondaryPlayer?.clearVideoTextureView(binding.mirrorTextureView)
+                    service?.player?.setVideoTextureView(binding.mirrorTextureView)
+                    binding.adHideOverlay.isVisible = service?.isHidingAds == true
+                }
+            } else {
+                service?.player?.clearVideoTextureView(binding.mirrorTextureView)
+                service?.secondaryPlayer?.clearVideoTextureView(binding.mirrorTextureView)
+            }
+        } else {
+            if (binding.mirrorTextureView.isVisible || binding.mirrorTextureView.scaleX != 1f) {
+                service?.player?.clearVideoTextureView(binding.mirrorTextureView)
+                service?.secondaryPlayer?.clearVideoTextureView(binding.mirrorTextureView)
+                binding.mirrorTextureView.scaleX = 1f
+                binding.mirrorTextureView.visibility = View.GONE
+            }
+            binding.playerSurface.visibility = if (hideMain) View.GONE else View.VISIBLE
+            if (!hideMain) {
+                service?.player?.setVideoSurfaceView(binding.playerSurface)
+            }
+            if (secondaryPlayer && !hideMain) {
+                binding.adHideOverlay.visibility = View.GONE
+                binding.secondaryPlayerSurface.visibility = View.VISIBLE
+                service?.secondaryPlayer?.setVideoSurfaceView(binding.secondaryPlayerSurface)
+            } else {
+                service?.secondaryPlayer?.clearVideoSurfaceView(binding.secondaryPlayerSurface)
+                binding.secondaryPlayerSurface.visibility = View.GONE
+                binding.adHideOverlay.isVisible = service?.isHidingAds == true
+            }
         }
 
         playerListener?.let { listener ->
@@ -96,7 +127,15 @@ class ExoPlayerFragment : PlayerFragment() {
         }
     }
 
+    override fun onVideoMirrorChanged(mirrored: Boolean) {
+        applyCurrentVideoOutput()
+    }
+
     override fun onTvMinimizedChanged(minimized: Boolean) {
+        applyCurrentVideoOutput()
+    }
+
+    override fun onLocalVideoBack() {
         applyCurrentVideoOutput()
     }
 
@@ -140,6 +179,16 @@ class ExoPlayerFragment : PlayerFragment() {
 
     override fun syncPlayPauseButtonVisibility() {
         if (view == null) return
+        if (isCasting) {
+            // the events of the stopped local player can show buttons again
+            hideCastControls()
+            val remote = CastManager.remotePlayback.value
+            binding.playerControls.playPause.setImageResource(
+                if (remote?.isPlaying == true || remote?.isBuffering == true) R.drawable.baseline_pause_black_48 else R.drawable.baseline_play_arrow_black_48
+            )
+            binding.playerControls.playPause.visibility = View.VISIBLE
+            return
+        }
         val player = playbackService?.visiblePlayer ?: playbackService?.player ?: return
         if (Util.shouldShowPlayButton(player)) {
             binding.playerControls.playPause.setImageResource(R.drawable.baseline_play_arrow_black_48)
@@ -237,6 +286,7 @@ class ExoPlayerFragment : PlayerFragment() {
                 if (videoSize != VideoSize.UNKNOWN && activePlayer?.let { it.playbackState != Player.STATE_IDLE } == true) {
                     val aspectRatio = (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height
                     binding.aspectRatioFrameLayout.setAspectRatio(aspectRatio)
+                    onVideoDimensionsChanged(videoSize.width, videoSize.height)
                 }
             }
 
@@ -298,7 +348,12 @@ class ExoPlayerFragment : PlayerFragment() {
                 } else {
                     parameters.disabledTrackTypes.contains(androidx.media3.common.C.TRACK_TYPE_VIDEO)
                 }
-                binding.playerSurface.visibility = if (hideMainSurface) View.GONE else View.VISIBLE
+                if (isVideoMirrored) {
+                    binding.playerSurface.visibility = View.GONE
+                    binding.mirrorTextureView.visibility = if (hideMainSurface) View.GONE else View.VISIBLE
+                } else {
+                    binding.playerSurface.visibility = if (hideMainSurface) View.GONE else View.VISIBLE
+                }
                 binding.adHideOverlay.isVisible = service?.isHidingAds == true
             }
         }
@@ -421,7 +476,20 @@ class ExoPlayerFragment : PlayerFragment() {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
                 if (view != null) {
                     val binder = service as ExoPlayerService.ServiceBinder
-                    playbackService = binder.getService()
+                    val boundService = binder.getService()
+                    val mainActivity = activity as? MainActivity
+                    if (isTv &&
+                        !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                        mainActivity?.isOpeningOwnScreen != true &&
+                        !keepsPlayingWhenAppLeft()
+                    ) {
+                        boundService.releaseNow()
+                        boundService.stopSelf()
+                        runCatching { requireActivity().unbindService(this) }
+                        serviceConnection = null
+                        return
+                    }
+                    playbackService = boundService
                     playbackService?.serviceListener = serviceListener
                     playerListener = listener
                     serviceListener.setPlayerSurface(playbackService?.isSwapping == true)
@@ -506,9 +574,17 @@ class ExoPlayerFragment : PlayerFragment() {
         format.frameRate.takeIf { format.height > 0 && it > 0f }
     }
 
-    override fun isPlayingNow(): Boolean = playbackService?.visiblePlayer?.isPlaying == true
+    override fun isPlayingNow(): Boolean = if (isCasting) {
+        CastManager.remotePlayback.value?.isPlaying == true
+    } else {
+        playbackService?.visiblePlayer?.isPlaying == true
+    }
 
-    override fun isPlayingOrLoading() = playbackService?.visiblePlayer?.playWhenReady == true
+    override fun isPlayingOrLoading() = if (isCasting) {
+        CastManager.remotePlayback.value?.let { it.isPlaying || it.isBuffering } == true
+    } else {
+        playbackService?.visiblePlayer?.playWhenReady == true
+    }
 
     override fun isAdblockSwapping() = playbackService?.isSwapping == true
 
@@ -521,7 +597,55 @@ class ExoPlayerFragment : PlayerFragment() {
     }
 
     override fun resumePlayback() {
+        if (isCasting) return
         playbackService?.resumeAfterDisplayChange()
+    }
+
+    override fun getStatsSnapshot(): StatsForNerdsOverlayView.Snapshot? {
+        val service = playbackService ?: return null
+        val player = service.visiblePlayer ?: return null
+        val video = player.videoFormat
+        val audio = player.audioFormat
+        val bufferMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+        val isLive = service.type == BasePlaybackService.STREAM || player.isCurrentMediaItemLive
+        val latencyMs = service.getLiveLatencyMs() ?: if (player.isCurrentMediaItemLive) {
+            player.currentLiveOffset.takeIf { it != androidx.media3.common.C.TIME_UNSET }?.coerceAtLeast(0L)
+        } else {
+            null
+        }
+        val bitrateBps = video?.bitrate?.takeIf { it > 0 }?.toLong()
+            ?: video?.peakBitrate?.takeIf { it > 0 }?.toLong()
+            ?: service.measuredMediaBitrateBps.takeIf { it > 0L }
+            ?: 0L
+        val counters = player.videoDecoderCounters
+        val (playerInfo, proxyInfo) = service.getSourceAndProxyStats()
+        return StatsForNerdsOverlayView.Snapshot(
+            width = video?.width ?: 0,
+            height = video?.height ?: 0,
+            frameRate = video?.frameRate ?: 0f,
+            videoCodec = video?.codecs,
+            videoMimeType = video?.sampleMimeType,
+            decoderName = service.activeVideoDecoderName,
+            bitrateBps = bitrateBps,
+            audioCodec = audio?.codecs,
+            audioMimeType = audio?.sampleMimeType,
+            audioSampleRateHz = audio?.sampleRate ?: 0,
+            volumePercent = (player.volume * 100f).toInt(),
+            isLive = isLive,
+            bufferMs = bufferMs,
+            latencyMs = latencyMs,
+            playbackFloorMs = service.getConfiguredPlaybackBufferMs(),
+            swapPlusFloorBoosted = service.isSwapPlusBufferFloorBoosted(),
+            userSpeed = player.playbackParameters.speed,
+            liveAdjustedSpeed = service.liveAdjustedSpeed,
+            liveSpeedClamped = service.liveSpeedClampedByBuffer,
+            droppedFrames = counters?.droppedBufferCount ?: 0,
+            renderedFrames = counters?.renderedOutputBufferCount ?: 0,
+            rebufferCount = service.sessionRebufferCount,
+            playerSource = playerInfo,
+            networkLibrary = service.getNetworkLibraryLabel(),
+            activeProxy = proxyInfo,
+        )
     }
 
     override fun getStatsForNerds(): String {
@@ -561,7 +685,19 @@ class ExoPlayerFragment : PlayerFragment() {
         return lines.joinToString("\n")
     }
 
-    override fun getCurrentPosition() = playbackService?.getDisplayPositionMs()
+    override fun getCurrentPosition() = if (isCasting) {
+        castRemoteOfPlayer()?.positionMs
+    } else {
+        playbackService?.getDisplayPositionMs()
+    }
+
+    /** What the Cast device plays, when it is the content of this player. */
+    private fun castRemoteOfPlayer(): CastManager.RemotePlayback? {
+        val content = CastMediaResolver.contentOf(playbackService) ?: return null
+        return CastManager.remotePlayback.value?.takeIf { it.contentKind == content.first && it.contentId == content.second }
+    }
+
+    private val castCanSeek get() = playbackService?.type != BasePlaybackService.STREAM
 
     override fun getLivePictureTime(): Long? {
         val service = playbackService ?: return null
@@ -572,6 +708,7 @@ class ExoPlayerFragment : PlayerFragment() {
     override fun getCurrentSpeed() = playbackService?.player?.playbackParameters?.speed
 
     override fun getCurrentVolume(): Float? {
+        if (isCasting) return CastManager.getVolume()?.toFloat()
         return playbackService?.getCurrentVolume()
     }
 
@@ -580,6 +717,7 @@ class ExoPlayerFragment : PlayerFragment() {
     }
 
     override fun getTotalDuration(): Long? {
+        if (isCasting) return castRemoteOfPlayer()?.durationMs?.takeIf { it > 0 }
         val manifestDuration = (playbackService?.player?.currentManifest as? HlsManifest)?.mediaPlaylist?.durationUs?.div(1000)?.takeIf { it > 0 }
         if (manifestDuration != null) return manifestDuration
         val service = playbackService ?: return null
@@ -594,39 +732,83 @@ class ExoPlayerFragment : PlayerFragment() {
     }
 
     override fun playPause() {
+        if (isCasting) {
+            val remote = castRemoteOfPlayer()
+            when {
+                remote == null -> {}
+                remote.isPlaying || remote.isBuffering -> CastManager.pause()
+                remote.hasFinished -> {
+                    CastManager.seek(0L)
+                    CastManager.play()
+                }
+                else -> CastManager.play()
+            }
+            return
+        }
         playbackService?.togglePause()
         if (isTvLiveTimeline()) updateProgress()
     }
 
     override fun rewind() {
+        if (isCasting) {
+            if (castCanSeek) castSeekBy(-((requireContext().prefs().getString(C.PLAYER_REWIND, "10")?.toLongOrNull() ?: 10L).coerceIn(1L, 3600L) * 1000L))
+            return
+        }
         playbackService?.seekBack()
         if (isTvLiveTimeline()) updateTvLiveTimeline()
     }
 
     override fun fastForward() {
+        if (isCasting) {
+            if (castCanSeek) castSeekBy((requireContext().prefs().getString(C.PLAYER_FORWARD, "10")?.toLongOrNull() ?: 10L).coerceIn(1L, 3600L) * 1000L)
+            return
+        }
         playbackService?.seekForward()
         if (isTvLiveTimeline()) updateTvLiveTimeline()
     }
 
+    private fun castSeekBy(deltaMs: Long) {
+        val remote = castRemoteOfPlayer() ?: return
+        val target = (remote.positionMs + deltaMs).coerceAtLeast(0L)
+        CastManager.seek(if (remote.durationMs > 0) target.coerceAtMost(remote.durationMs) else target)
+    }
+
     override fun seek(position: Long) {
+        if (isCasting) {
+            if (castCanSeek) CastManager.seek(position)
+            return
+        }
         playbackService?.seekTo(position)
         if (isTvLiveTimeline()) updateTvLiveTimeline()
     }
 
     override fun seekToLivePosition() {
+        if (isCasting) return
         playbackService?.seekToDefaultPosition()
         if (isTvLiveTimeline()) updateTvLiveTimeline()
     }
 
     override fun setPlaybackSpeed(speed: Float) {
+        if (isCasting) {
+            if (castCanSeek) CastManager.setPlaybackRate(speed)
+            return
+        }
         playbackService?.updateStreamPlaybackSpeed(speed)
     }
 
     override fun changeVolume(volume: Float) {
+        if (isCasting) {
+            CastManager.setVolume(volume.toDouble())
+            return
+        }
         playbackService?.changeVolume(volume)
     }
 
     override fun updateProgress() {
+        if (isCasting) {
+            updateCastProgress()
+            return
+        }
         if (isTvLiveTimeline()) {
             updateTvLiveTimeline()
             with(binding.playerControls) {
@@ -675,7 +857,25 @@ class ExoPlayerFragment : PlayerFragment() {
         }
     }
 
+    /** Remote mode: the timeline follows the Cast device (refreshed by its progress updates, about every second). */
+    private fun updateCastProgress() {
+        hideCastControls()
+        with(binding.playerControls) {
+            root.removeCallbacks(updateProgressAction)
+            if (playbackService?.type == BasePlaybackService.STREAM || progressBar.isPressed) return
+            val remote = castRemoteOfPlayer() ?: return
+            if (remote.durationMs > 0) {
+                progressBar.setDuration(remote.durationMs)
+                duration.text = DateUtils.formatElapsedTime(remote.durationMs / 1000)
+            }
+            position.text = DateUtils.formatElapsedTime(remote.positionMs / 1000)
+            progressBar.setPosition(remote.positionMs)
+            progressBar.setBufferedPosition(remote.positionMs)
+        }
+    }
+
     override fun restartPlayer() {
+        if (isCasting) return
         playbackService?.restartPlayer()
     }
 
@@ -806,10 +1006,12 @@ class ExoPlayerFragment : PlayerFragment() {
     }
 
     override fun changeQuality(selectedQuality: VideoQuality?) {
+        if (isCasting) return
         playbackService?.changeQuality(selectedQuality)
     }
 
     override fun startAudioOnly() {
+        if (isCasting) return
         if (playbackService != null) {
             playbackService?.startAudioOnly()
             playbackService?.setSleepTimer((activity as? MainActivity)?.getSleepTimerTimeLeft() ?: 0)
@@ -842,6 +1044,10 @@ class ExoPlayerFragment : PlayerFragment() {
         service.serviceListener = null
         service.player?.clearVideoSurfaceView(binding.playerSurface)
         service.secondaryPlayer?.clearVideoSurfaceView(binding.secondaryPlayerSurface)
+        service.player?.clearVideoTextureView(binding.mirrorTextureView)
+        service.secondaryPlayer?.clearVideoTextureView(binding.mirrorTextureView)
+        binding.mirrorTextureView.scaleX = 1f
+        binding.mirrorTextureView.visibility = View.GONE
         binding.secondaryPlayerSurface.visibility = View.GONE
         binding.adHideOverlay.visibility = View.GONE
         service.prepareStreamSwitch()
@@ -863,6 +1069,10 @@ class ExoPlayerFragment : PlayerFragment() {
         if (view != null) {
             playbackService?.player?.clearVideoSurfaceView(binding.playerSurface)
             playbackService?.secondaryPlayer?.clearVideoSurfaceView(binding.secondaryPlayerSurface)
+            playbackService?.player?.clearVideoTextureView(binding.mirrorTextureView)
+            playbackService?.secondaryPlayer?.clearVideoTextureView(binding.mirrorTextureView)
+            binding.mirrorTextureView.scaleX = 1f
+            binding.mirrorTextureView.visibility = View.GONE
             binding.secondaryPlayerSurface.visibility = View.GONE
             binding.adHideOverlay.visibility = View.GONE
         }

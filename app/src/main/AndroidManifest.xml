@@ -48,12 +48,26 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:largeHeap="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:requestLegacyExternalStorage="true"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/DarkTheme"
         tools:ignore="UnusedAttribute">
+        <!-- Google Cast: read only when cast/CastManager creates the CastContext (mobile UI, Play services, switch on) -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.github.andreyasadchy.xtra.cast.CastOptionsProvider" />
+
+        <!-- Cast notification and mini controller: open the player on what is cast -->
+        <activity
+            android:name=".cast.CastOpenActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <activity
             android:name=".ui.main.MainActivity"
             android:launchMode="singleTask"

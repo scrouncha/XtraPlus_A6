@@ -129,6 +129,14 @@
         app:singleLineTitle="false" />
 
     <SwitchPreferenceCompat
+        android:defaultValue="false"
+        android:icon="@drawable/ic_flip_horizontal_24"
+        android:key="player_mirror"
+        android:summary="@string/player_mirror_summary"
+        android:title="@string/player_mirror"
+        app:singleLineTitle="false" />
+
+    <SwitchPreferenceCompat
         android:defaultValue="true"
         android:key="player_speedbutton"
         android:title="@string/playback_speed"
@@ -205,6 +213,15 @@
         android:icon="@drawable/baseline_audio_compressor_on_24dp"
         app:singleLineTitle="false" />
 
+    <!-- Google Cast: phone only (TV_HIDDEN_KEYS), hidden without Play services (PlayerButtonSettingsFragment) -->
+    <SwitchPreferenceCompat
+        android:defaultValue="false"
+        android:icon="@drawable/baseline_cast_black_24"
+        android:key="player_cast"
+        android:summary="@string/player_cast_summary"
+        android:title="@string/player_cast"
+        app:singleLineTitle="false" />
+
     <SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="player_mode"
@@ -231,6 +248,14 @@
         android:key="player_chattoggle"
         android:title="@string/chat_toggle"
         android:icon="@drawable/baseline_speaker_notes_black_24"
+        app:singleLineTitle="false" />
+
+    <SwitchPreferenceCompat
+        android:defaultValue="false"
+        android:icon="@drawable/mobile_ic_portrait_fullscreen"
+        android:key="player_portrait_fullscreen"
+        android:summary="@string/player_portrait_fullscreen_summary"
+        android:title="@string/player_portrait_fullscreen"
         app:singleLineTitle="false" />
 
     <SwitchPreferenceCompat

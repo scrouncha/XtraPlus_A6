@@ -1,0 +1,46 @@
+# XtraPlus Baseline Profile
+# Guides ART AOT compilation (including via androidx.profileinstaller on sideloaded APKs)
+# so cold startup, Compose TV Home, Player, and Chat compile ahead of time instead of
+# running interpreted/JIT after each APK update.
+
+# App startup & core modules
+Lcom/github/andreyasadchy/xtra/XtraApp;
+HSPLcom/github/andreyasadchy/xtra/XtraApp;->**(**)**
+Lcom/github/andreyasadchy/xtra/XtraModule;
+HSPLcom/github/andreyasadchy/xtra/XtraModule;->**(**)**
+
+# Main activity & navigation shell
+Lcom/github/andreyasadchy/xtra/ui/main/MainActivity;
+HSPLcom/github/andreyasadchy/xtra/ui/main/MainActivity**;->**(**)**
+
+# Android TV Home, Side Menu & Compose UI surfaces
+HSPLcom/github/andreyasadchy/xtra/ui/tv/home/**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/tv/TvSideMenu**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/tv/TvDialogs**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/tv/TvColors**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/tv/TvAccent**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/tv/TvThumbnails**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/view/TvUi**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/view/TvStreamPreview**;->**(**)**
+
+# Player, ExoPlayer service & Shadow Adblock hot path
+HSPLcom/github/andreyasadchy/xtra/ui/player/PlayerFragment**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/player/ExoPlayerFragment**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/player/ExoPlayerService**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/tv/TvShadowAdblock**;->**(**)**
+
+# Chat rendering & WebSocket hot path
+HSPLcom/github/andreyasadchy/xtra/ui/chat/ChatFragment**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/chat/ChatAdapter**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/chat/ChatViewModel**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/util/chat/ChatAdapterUtils**;->**(**)**
+
+# Repositories & API helpers
+HSPLcom/github/andreyasadchy/xtra/repository/GraphQLRepository**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/repository/PlayerRepository**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/util/TwitchApiHelper**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/util/ContextExtensionsKt;->**(**)**
+
+# TV Settings & Mobile UI
+HSPLcom/github/andreyasadchy/xtra/ui/settings/TvSettingsFragment**;->**(**)**
+HSPLcom/github/andreyasadchy/xtra/ui/mobile/**;->**(**)**

@@ -86,12 +86,35 @@ class TvHomeViewModel(
 
     private var loadedAt = 0L
     private var loadedActiveIds: List<String>? = null
+    private class StreamRowPager(
+        val source: PagingSource<Int, Stream>,
+        @Volatile var nextKey: Int?,
+        @Volatile var loading: Boolean = false,
+        @Volatile var emptyAppendPages: Int = 0,
+    )
+
+    private class RecommendedRowPager(
+        val followedStreams: List<Stream>,
+        val gqlHeaders: Map<String, String>,
+        val enableIntegrity: Boolean,
+        val networkLibrary: String?,
+        val usedSeeds: MutableSet<String> = LinkedHashSet(),
+        @Volatile var hasMore: Boolean = true,
+        @Volatile var loading: Boolean = false,
+        @Volatile var emptyBatches: Int = 0,
+        @Volatile var pagesLoaded: Int = 1,
+    )
+
     private var followedSource: PagingSource<Int, Stream>? = null
     private var followedNextKey: Int? = null
     private var loadingMoreFollowed = false
     private var offlineSource: FollowedChannelsDataSource? = null
     private var offlineNextKey: Int? = null
     private var loadingMoreOffline = false
+    @Volatile private var popularPager: StreamRowPager? = null
+    @Volatile private var recommendedPager: RecommendedRowPager? = null
+    private val languagePagers = java.util.concurrent.ConcurrentHashMap<String, StreamRowPager>()
+    private val categoryPagers = java.util.concurrent.ConcurrentHashMap<String, StreamRowPager>()
 
     /** Picture of the account logged in, for the greeting at the top of the home. */
     val accountImage = MutableStateFlow<String?>(null)
@@ -121,13 +144,78 @@ class TvHomeViewModel(
         }
     }
 
+    private var favoriteDirectStreams: List<Stream> = emptyList()
+    private var directFavoritesJob: Job? = null
+
     private fun computeFavorites(list: List<Stream>?): List<Stream>? {
-        val source = list ?: return null
         val favOrder = TvFavorites.items.value.mapIndexed { idx, fav -> fav.login.lowercase() to idx }.toMap()
         if (favOrder.isEmpty()) return emptyList()
-        return source
-            .filter { s -> s.channelLogin?.lowercase() in favOrder }
+        if (list == null && favoriteDirectStreams.isEmpty()) return null
+        val merged = LinkedHashMap<String, Stream>()
+        list.orEmpty().forEach { s ->
+            val key = s.channelLogin?.lowercase() ?: return@forEach
+            if (key in favOrder) merged[key] = s
+        }
+        favoriteDirectStreams.forEach { s ->
+            val key = s.channelLogin?.lowercase() ?: return@forEach
+            if (key in favOrder && key !in merged) merged[key] = s
+        }
+        return com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.filterStreams(merged.values.toList())
             .sortedBy { s -> favOrder[s.channelLogin?.lowercase()] ?: Int.MAX_VALUE }
+    }
+
+    private suspend fun refreshDirectFavoriteStreams(baseList: List<Stream>?) {
+        val favLogins = TvFavorites.items.value
+            .map { it.login.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (favLogins.isEmpty()) {
+            favoriteDirectStreams = emptyList()
+            favorites.value = emptyList()
+            return
+        }
+        val alreadyHave = baseList.orEmpty()
+            .mapNotNull { it.channelLogin?.lowercase() }
+            .toSet()
+        val missing = favLogins.filter { it !in alreadyHave }
+        if (missing.isEmpty()) {
+            favoriteDirectStreams = emptyList()
+            favorites.value = computeFavorites(baseList ?: followed.value)
+            return
+        }
+        val found = mutableListOf<Stream>()
+        try {
+            val prefs = applicationContext.prefs()
+            val networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP)
+            val headers = TwitchApiHelper.getGQLHeaders(applicationContext)
+            missing.chunked(100).forEach { chunk ->
+                graphQLRepository.loadQueryUsersStream(networkLibrary, headers, logins = chunk)
+                    .data?.users?.forEach { user ->
+                        val login = user?.login ?: return@forEach
+                        val st = user.stream ?: return@forEach
+                        found += Stream(
+                            id = st.id,
+                            channelId = user.id,
+                            channelLogin = login,
+                            channelName = user.displayName ?: login,
+                            channelImageURL = user.profileImageURL,
+                            gameId = st.game?.id,
+                            gameSlug = st.game?.slug,
+                            gameName = st.game?.displayName,
+                            title = st.broadcaster?.broadcastSettings?.title,
+                            thumbnailURL = st.previewImageURL,
+                            createdAt = st.createdAt?.toString(),
+                            viewerCount = st.viewersCount,
+                            tags = st.freeformTags?.mapNotNull { it.name },
+                            language = st.broadcaster?.broadcastSettings?.language,
+                        )
+                    }
+            }
+        } catch (_: Exception) {
+            return
+        }
+        favoriteDirectStreams = found
+        favorites.value = computeFavorites(followed.value ?: baseList ?: emptyList())
     }
 
     private fun sortOfflineChannels(list: List<User>): List<User> {
@@ -187,14 +275,26 @@ class TvHomeViewModel(
         com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.load(applicationContext)
         // a channel added to the favorites or removed: the followed row and favorites row update at once
         viewModelScope.launch {
-            TvFavorites.items.collect {
+            TvFavorites.items.collect { items ->
                 followed.value?.let { list ->
                     val sorted = TvFavorites.sort(list.sortedByDescending { stream -> stream.viewerCount })
                     followed.value = sorted
                     favorites.value = computeFavorites(sorted)
+                } ?: run {
+                    if (favoriteDirectStreams.isNotEmpty() || items.isEmpty()) {
+                        favorites.value = computeFavorites(emptyList())
+                    }
                 }
                 offlineChannels.value?.let { list ->
                     offlineChannels.value = sortOfflineChannels(list)
+                }
+                if (items.isNotEmpty() &&
+                    TvHomeRows.load(applicationContext).any { it.id == TvHomeRows.ROW_FAVORITES && it.enabled }
+                ) {
+                    directFavoritesJob?.cancel()
+                    directFavoritesJob = viewModelScope.launch {
+                        refreshDirectFavoriteStreams(followed.value)
+                    }
                 }
             }
         }
@@ -325,8 +425,19 @@ class TvHomeViewModel(
             }.also { jobs += it }
         } else {
             followed.value = emptyList()
+            favoriteDirectStreams = emptyList()
             favorites.value = emptyList()
             null
+        }
+
+        if (TvHomeRows.ROW_FAVORITES in activeSet) {
+            directFavoritesJob?.cancel()
+            directFavoritesJob = viewModelScope.launch {
+                followedJob?.join()
+                refreshDirectFavoriteStreams(followed.value)
+            }.also { jobs += it }
+        } else {
+            favoriteDirectStreams = emptyList()
         }
 
         if (TvHomeRows.ROW_MULTISTREAMS in activeSet) {
@@ -339,9 +450,13 @@ class TvHomeViewModel(
 
         if (showHero || TvHomeRows.ROW_POPULAR in activeSet) {
             jobs += viewModelScope.launch {
-                popular.value = loadStreamPages(createPopularSource())
+                val source = createPopularSource()
+                val (items, nextKey) = loadStreamPages(source)
+                popularPager = StreamRowPager(source, nextKey)
+                popular.value = items
             }
         } else {
+            popularPager = null
             popular.value = emptyList()
         }
 
@@ -368,14 +483,32 @@ class TvHomeViewModel(
         if (TvHomeRows.ROW_RECOMMENDED in activeSet) {
             jobs += viewModelScope.launch {
                 followedJob?.join()
-                recommended.value = loadRecommendedStreams(
-                    followedStreams = followed.value.orEmpty(),
+                val followedList = followed.value.orEmpty()
+                val batch = com.github.andreyasadchy.xtra.ui.tv.TvRecommendedStreams.loadBatch(
+                    context = applicationContext,
+                    graphQLRepository = graphQLRepository,
+                    localChannelFollowsRepository = localChannelFollowsRepository,
+                    followedStreams = followedList,
                     gqlHeaders = gqlHeaders,
                     enableIntegrity = enableIntegrity,
                     networkLibrary = networkLibrary,
+                    maxSeeds = 6,
+                    maxEnrich = 45,
                 )
+                val pager = RecommendedRowPager(
+                    followedStreams = followedList,
+                    gqlHeaders = gqlHeaders,
+                    enableIntegrity = enableIntegrity,
+                    networkLibrary = networkLibrary,
+                ).apply {
+                    usedSeeds.addAll(batch.consumedSeeds)
+                    hasMore = batch.consumedSeeds.isNotEmpty()
+                }
+                recommendedPager = pager
+                recommended.value = batch.streams
             }
         } else {
+            recommendedPager = null
             recommended.value = emptyList()
         }
 
@@ -396,6 +529,7 @@ class TvHomeViewModel(
 
         if (TvHomeRows.ROW_FOLLOWED_GAMES in activeSet) {
             jobs += viewModelScope.launch {
+                kotlinx.coroutines.delay(250L)
                 followedGames.value = com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.filterGames(
                     loadPage(
                         FollowedGamesDataSource(
@@ -414,7 +548,7 @@ class TvHomeViewModel(
 
         if (TvHomeRows.ROW_OFFLINE_CHANNELS in activeSet) {
             jobs += viewModelScope.launch {
-                followedJob?.join()
+                if (followedJob != null) followedJob.join() else kotlinx.coroutines.delay(250L)
                 val liveIds = followed.value.orEmpty().mapNotNull { it.channelId }.toSet()
                 val liveLogins = followed.value.orEmpty().mapNotNull { it.channelLogin?.lowercase() }.toSet()
                 val source = FollowedChannelsDataSource(
@@ -457,22 +591,42 @@ class TvHomeViewModel(
         val languages = activeEntries.mapNotNull { TvHomeRows.parseLanguage(it.id) }.distinct()
         if (languages.isNotEmpty()) {
             jobs += viewModelScope.launch {
+                kotlinx.coroutines.delay(250L)
+                languagePagers.clear()
                 languageRows.value = languages.map { language ->
-                    async { language to loadStreamPages(createLanguageSource(language)) }
+                    async {
+                        val source = createLanguageSource(language)
+                        val (items, nextKey) = loadStreamPages(source)
+                        if (items.isNotEmpty()) {
+                            languagePagers[language] = StreamRowPager(source, nextKey)
+                        }
+                        language to items
+                    }
                 }.map { it.await() }.filter { it.second.isNotEmpty() }.toMap()
             }
         } else {
+            languagePagers.clear()
             languageRows.value = emptyMap()
         }
 
         val categories = activeEntries.mapNotNull { TvHomeRows.parseCategory(it.id) }
         if (categories.isNotEmpty()) {
             jobs += viewModelScope.launch {
+                kotlinx.coroutines.delay(250L)
+                categoryPagers.clear()
                 categoryRows.value = categories.map { spec ->
-                    async { spec.id to loadStreamPages(createCategorySource(spec)) }
+                    async {
+                        val source = createCategorySource(spec)
+                        val (items, nextKey) = loadStreamPages(source)
+                        if (items.isNotEmpty()) {
+                            categoryPagers[spec.id] = StreamRowPager(source, nextKey)
+                        }
+                        spec.id to items
+                    }
                 }.map { it.await() }.filter { it.second.isNotEmpty() }.toMap()
             }
         } else {
+            categoryPagers.clear()
             categoryRows.value = emptyMap()
         }
 
@@ -496,6 +650,7 @@ class TvHomeViewModel(
 
         if (TvHomeRows.ROW_GAMES in activeSet) {
             jobs += viewModelScope.launch {
+                kotlinx.coroutines.delay(250L)
                 games.value = loadPage(
                     GamesDataSource(
                         tags = null,
@@ -545,25 +700,6 @@ class TvHomeViewModel(
             }
         }
         return seeds.filterNot { com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.isChannelBlocked(null, it) }.take(maxSeeds)
-    }
-
-    private suspend fun loadRecommendedStreams(
-        followedStreams: List<Stream>,
-        gqlHeaders: Map<String, String>,
-        enableIntegrity: Boolean,
-        networkLibrary: String?,
-    ): List<Stream> {
-        return com.github.andreyasadchy.xtra.ui.tv.TvRecommendedStreams.load(
-            context = applicationContext,
-            graphQLRepository = graphQLRepository,
-            localChannelFollowsRepository = localChannelFollowsRepository,
-            followedStreams = followedStreams,
-            gqlHeaders = gqlHeaders,
-            enableIntegrity = enableIntegrity,
-            networkLibrary = networkLibrary,
-            maxSeeds = 6,
-            maxEnrich = 45,
-        )
     }
 
     private suspend fun loadFollowedTopClips(
@@ -874,6 +1010,155 @@ class TvHomeViewModel(
         }
     }
 
+    fun loadMorePopular() {
+        if (!applicationContext.prefs().getBoolean(C.TV_HOME_FOLLOWED_SHOW_ALL, false)) return
+        val pager = popularPager ?: return
+        if (pager.nextKey == null || pager.loading) return
+        pager.loading = true
+        viewModelScope.launch {
+            try {
+                val merged = appendStreamPage(pager, popular.value.orEmpty())
+                if (merged != null && popularPager === pager) {
+                    popular.value = merged
+                }
+            } finally {
+                pager.loading = false
+            }
+        }
+    }
+
+    fun loadMoreRecommended() {
+        if (!applicationContext.prefs().getBoolean(C.TV_HOME_FOLLOWED_SHOW_ALL, false)) return
+        val pager = recommendedPager ?: return
+        val existing = recommended.value.orEmpty()
+        if (!pager.hasMore || pager.loading || existing.size >= MAX_RECOMMENDED_STREAMS || pager.pagesLoaded >= MAX_RECOMMENDED_PAGES) {
+            return
+        }
+        pager.loading = true
+        val usedSnapshot = HashSet(pager.usedSeeds)
+        val existingLogins = existing.mapNotNull { it.channelLogin?.lowercase() }
+        viewModelScope.launch {
+            try {
+                val batch = com.github.andreyasadchy.xtra.ui.tv.TvRecommendedStreams.loadBatch(
+                    context = applicationContext,
+                    graphQLRepository = graphQLRepository,
+                    localChannelFollowsRepository = localChannelFollowsRepository,
+                    followedStreams = pager.followedStreams,
+                    gqlHeaders = pager.gqlHeaders,
+                    enableIntegrity = pager.enableIntegrity,
+                    networkLibrary = pager.networkLibrary,
+                    maxSeeds = 6,
+                    maxEnrich = 36,
+                    usedSeeds = usedSnapshot,
+                    excludeLogins = existingLogins.toSet(),
+                    fallbackSeedLogins = existingLogins,
+                )
+                if (recommendedPager !== pager) return@launch
+                if (batch.consumedSeeds.isEmpty()) {
+                    pager.hasMore = false
+                    return@launch
+                }
+                pager.usedSeeds.addAll(batch.consumedSeeds)
+                pager.pagesLoaded++
+                val current = recommended.value.orEmpty()
+                val merged = mergeUniqueStreams(current, batch.streams, MAX_RECOMMENDED_STREAMS)
+                if (merged.size <= current.size) {
+                    pager.emptyBatches++
+                    if (pager.emptyBatches >= 2) {
+                        pager.hasMore = false
+                    }
+                } else {
+                    pager.emptyBatches = 0
+                    recommended.value = merged
+                    if (merged.size >= MAX_RECOMMENDED_STREAMS || pager.pagesLoaded >= MAX_RECOMMENDED_PAGES) {
+                        pager.hasMore = false
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                pager.loading = false
+            }
+        }
+    }
+
+    fun loadMoreLanguage(language: String) {
+        if (!applicationContext.prefs().getBoolean(C.TV_HOME_FOLLOWED_SHOW_ALL, false)) return
+        val pager = languagePagers[language] ?: return
+        if (pager.nextKey == null || pager.loading) return
+        pager.loading = true
+        viewModelScope.launch {
+            try {
+                val current = languageRows.value[language].orEmpty()
+                val merged = appendStreamPage(pager, current)
+                if (merged != null && languagePagers[language] === pager) {
+                    val updated = LinkedHashMap(languageRows.value)
+                    updated[language] = merged
+                    languageRows.value = updated
+                }
+            } finally {
+                pager.loading = false
+            }
+        }
+    }
+
+    fun loadMoreCategory(categoryId: String) {
+        if (!applicationContext.prefs().getBoolean(C.TV_HOME_FOLLOWED_SHOW_ALL, false)) return
+        val pager = categoryPagers[categoryId] ?: return
+        if (pager.nextKey == null || pager.loading) return
+        pager.loading = true
+        viewModelScope.launch {
+            try {
+                val current = categoryRows.value[categoryId].orEmpty()
+                val merged = appendStreamPage(pager, current)
+                if (merged != null && categoryPagers[categoryId] === pager) {
+                    val updated = LinkedHashMap(categoryRows.value)
+                    updated[categoryId] = merged
+                    categoryRows.value = updated
+                }
+            } finally {
+                pager.loading = false
+            }
+        }
+    }
+
+    private suspend fun appendStreamPage(
+        pager: StreamRowPager,
+        existing: List<Stream>,
+        pageSize: Int = 30,
+    ): List<Stream>? {
+        if (existing.size >= MAX_ROW_STREAMS) {
+            pager.nextKey = null
+            return null
+        }
+        val key = pager.nextKey ?: return null
+        val page = try {
+            pager.source.load(PagingSource.LoadParams.Append(key, pageSize, false)) as? PagingSource.LoadResult.Page
+        } catch (_: Exception) {
+            null
+        }
+        if (page == null) {
+            return null
+        }
+        pager.nextKey = page.nextKey
+        val filtered = page.data.filterNot { s ->
+            com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.isChannelBlocked(s.channelId, s.channelLogin) ||
+                com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.isCategoryBlocked(s.gameId, s.gameSlug, s.gameName)
+        }
+        val merged = mergeUniqueStreams(existing, filtered, MAX_ROW_STREAMS)
+        if (merged.size <= existing.size) {
+            pager.emptyAppendPages++
+            if (page.data.isEmpty() || pager.emptyAppendPages >= 2) {
+                pager.nextKey = null
+            }
+            return null
+        }
+        pager.emptyAppendPages = 0
+        if (merged.size >= MAX_ROW_STREAMS) {
+            pager.nextKey = null
+        }
+        return merged
+    }
+
     fun loadMoreOfflineChannels() {
         val key = offlineNextKey ?: return
         val source = offlineSource ?: return
@@ -909,7 +1194,10 @@ class TvHomeViewModel(
         }
     }
 
-    private suspend fun loadStreamPages(source: PagingSource<Int, Stream>, targetCount: Int = 30): List<Stream> {
+    private suspend fun loadStreamPages(
+        source: PagingSource<Int, Stream>,
+        targetCount: Int = 30,
+    ): Pair<List<Stream>, Int?> {
         val collected = ArrayList<Stream>(targetCount)
         val seen = HashSet<String>()
         var nextKey: Int? = null
@@ -929,21 +1217,54 @@ class TvHomeViewModel(
             } catch (_: Exception) {
                 null
             } ?: break
-            if (page.data.isEmpty()) break
+            nextKey = page.nextKey
+            if (page.data.isEmpty()) {
+                nextKey = null
+                break
+            }
             for (stream in page.data) {
-                val idKey = (stream.channelId ?: stream.channelLogin)?.lowercase() ?: continue
+                val idKey = streamUniqueKey(stream) ?: continue
                 if (seen.add(idKey)) {
                     collected.add(stream)
                     if (collected.size >= targetCount) break
                 }
             }
-            nextKey = page.nextKey
             if (nextKey == null) break
         }
-        return collected
+        return collected to nextKey
     }
 
     companion object {
+        internal const val MAX_ROW_STREAMS = 300
+        internal const val MAX_RECOMMENDED_STREAMS = 150
+        internal const val MAX_RECOMMENDED_PAGES = 8
+
+        internal fun streamUniqueKey(stream: Stream): String? =
+            (stream.channelId ?: stream.channelLogin)?.lowercase()?.takeIf { it.isNotBlank() }
+
+        /** Appends unique streams from [incoming] onto [existing], preserving order and capping at [maxItems]. */
+        internal fun mergeUniqueStreams(
+            existing: List<Stream>,
+            incoming: List<Stream>,
+            maxItems: Int = MAX_ROW_STREAMS,
+        ): List<Stream> {
+            if (incoming.isEmpty() || existing.size >= maxItems) return existing
+            val seen = HashSet<String>(existing.size + incoming.size)
+            for (s in existing) {
+                streamUniqueKey(s)?.let { seen.add(it) }
+            }
+            val out = ArrayList<Stream>(minOf(existing.size + incoming.size, maxItems))
+            out.addAll(existing)
+            for (s in incoming) {
+                if (out.size >= maxItems) break
+                val key = streamUniqueKey(s) ?: continue
+                if (seen.add(key)) {
+                    out.add(s)
+                }
+            }
+            return out
+        }
+
         val TvHomeViewModelFactory = viewModelFactory {
             initializer {
                 val application = (this[APPLICATION_KEY] as XtraApp)

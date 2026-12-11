@@ -16,6 +16,9 @@ import kotlinx.coroutines.launch
  */
 object TvLoadingPicture {
 
+    internal const val THUMB_WIDTH = 640
+    internal const val THUMB_HEIGHT = 360
+
     /** [isCurrent]: false once the stream changed or its video came, nothing more is put in [image]. */
     fun show(image: ImageView, channelLogin: String?, thumbnail: String?, fallback: String?, scope: CoroutineScope, isCurrent: () -> Boolean): Job? {
         TvPreviewFrames.get(channelLogin)?.let { frame ->
@@ -29,14 +32,24 @@ object TvLoadingPicture {
             if (!isLivePreview) {
                 var shown = false
                 if (!thumbnail.isNullOrBlank() && isCurrent()) {
-                    val result = loader.execute(ImageRequest.Builder(context).data(thumbnail).build())
+                    val result = loader.execute(
+                        ImageRequest.Builder(context)
+                            .data(thumbnail)
+                            .size(THUMB_WIDTH, THUMB_HEIGHT)
+                            .build()
+                    )
                     if (result is SuccessResult && isCurrent()) {
                         shown = true
                         image.setImageDrawable(result.image.asDrawable(context.resources))
                     }
                 }
                 if (!shown && !fallback.isNullOrBlank() && isCurrent()) {
-                    val result = loader.execute(ImageRequest.Builder(context).data(fallback).build())
+                    val result = loader.execute(
+                        ImageRequest.Builder(context)
+                            .data(fallback)
+                            .size(THUMB_WIDTH, THUMB_HEIGHT)
+                            .build()
+                    )
                     if (result is SuccessResult && isCurrent()) {
                         image.setImageDrawable(result.image.asDrawable(context.resources))
                     }
@@ -52,6 +65,7 @@ object TvLoadingPicture {
                 val url = TvThumbnails.withStamp(thumbnail, System.currentTimeMillis() / 1000) ?: return@launch
                 val result = loader.execute(
                     ImageRequest.Builder(context).data(url)
+                        .size(THUMB_WIDTH, THUMB_HEIGHT)
                         .memoryCachePolicy(CachePolicy.WRITE_ONLY)
                         .diskCachePolicy(CachePolicy.WRITE_ONLY)
                         .build()
@@ -62,11 +76,17 @@ object TvLoadingPicture {
                     image.setImageDrawable(result.image.asDrawable(context.resources))
                 }
             }
-            // meanwhile the newest copy already loaded by the cards, without the network
+            // meanwhile the newest copy already loaded by the cards or neighbor preload, without the network
             val candidates = TvThumbnails.cachedCandidates(thumbnail) + listOfNotNull(fallback)
             for (url in candidates) {
                 if (fresh || !isCurrent()) break
-                val result = loader.execute(ImageRequest.Builder(context).data(url).networkCachePolicy(CachePolicy.DISABLED).build())
+                val result = loader.execute(
+                    ImageRequest.Builder(context)
+                        .data(url)
+                        .size(THUMB_WIDTH, THUMB_HEIGHT)
+                        .networkCachePolicy(CachePolicy.DISABLED)
+                        .build()
+                )
                 if (result is SuccessResult) {
                     if (!fresh && isCurrent()) {
                         shown = true
@@ -77,7 +97,12 @@ object TvLoadingPicture {
             }
             // nothing in the cache: the picture of the channel while the thumbnail comes
             if (!fresh && !shown && fallback != null && isCurrent()) {
-                val result = loader.execute(ImageRequest.Builder(context).data(fallback).build())
+                val result = loader.execute(
+                    ImageRequest.Builder(context)
+                        .data(fallback)
+                        .size(THUMB_WIDTH, THUMB_HEIGHT)
+                        .build()
+                )
                 if (result is SuccessResult && !fresh && isCurrent()) {
                     image.setImageDrawable(result.image.asDrawable(context.resources))
                 }

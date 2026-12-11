@@ -409,7 +409,18 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
                                 if (list == null) {
                                     add(TvHomeSection.Skeleton(entry.id))
                                 } else if (list.isNotEmpty()) {
-                                    add(TvHomeSection.Streams(entry.id, TvHomeRow(getString(R.string.popular), list, R.id.rootTopFragment, R.drawable.tv_ic_trending)))
+                                    add(
+                                        TvHomeSection.Streams(
+                                            entry.id,
+                                            TvHomeRow(
+                                                title = getString(R.string.popular),
+                                                items = if (showAllFollowed) list else list.take(30),
+                                                seeAllId = if (showAllFollowed) 0 else R.id.rootTopFragment,
+                                                icon = R.drawable.tv_ic_trending,
+                                                onLoadMore = if (showAllFollowed) viewModel::loadMorePopular else null,
+                                            )
+                                        )
+                                    )
                                 }
                             }
                             TvHomeRows.ROW_RECOMMENDED -> {
@@ -422,18 +433,21 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
                                             entry.id,
                                             TvHomeRow(
                                                 title = getString(R.string.tv_home_row_recommended),
-                                                items = list,
+                                                items = if (showAllFollowed) list else list.take(30),
                                                 seeAllId = 0,
                                                 icon = R.drawable.tv_ic_streamers,
-                                                onSeeAll = {
-                                                    stopPreview()
-                                                    findNavController().navigate(
-                                                        com.github.andreyasadchy.xtra.ui.top.TopStreamsFragmentDirections.actionGlobalTopFragment(
-                                                            sort = com.github.andreyasadchy.xtra.ui.tv.TvRecommendedStreams.SORT_SUGGESTED,
-                                                            title = getString(R.string.tv_home_row_recommended),
+                                                onSeeAll = if (showAllFollowed) null else {
+                                                    {
+                                                        stopPreview()
+                                                        findNavController().navigate(
+                                                            com.github.andreyasadchy.xtra.ui.top.TopStreamsFragmentDirections.actionGlobalTopFragment(
+                                                                sort = com.github.andreyasadchy.xtra.ui.tv.TvRecommendedStreams.SORT_SUGGESTED,
+                                                                title = getString(R.string.tv_home_row_recommended),
+                                                            )
                                                         )
-                                                    )
+                                                    }
                                                 },
+                                                onLoadMore = if (showAllFollowed) viewModel::loadMoreRecommended else null,
                                             ),
                                         )
                                     )
@@ -535,17 +549,22 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
                                                 entry.id,
                                                 TvHomeRow(
                                                     title = getString(R.string.tv_popular_in, languageName(langCode)),
-                                                    items = streams,
+                                                    items = if (showAllFollowed) streams else streams.take(30),
                                                     seeAllId = 0,
                                                     icon = R.drawable.tv_ic_globe,
-                                                    onSeeAll = {
-                                                        stopPreview()
-                                                        findNavController().navigate(
-                                                            com.github.andreyasadchy.xtra.ui.top.TopStreamsFragmentDirections.actionGlobalTopFragment(
-                                                                languages = arrayOf(langCode),
+                                                    onSeeAll = if (showAllFollowed) null else {
+                                                        {
+                                                            stopPreview()
+                                                            findNavController().navigate(
+                                                                com.github.andreyasadchy.xtra.ui.top.TopStreamsFragmentDirections.actionGlobalTopFragment(
+                                                                    languages = arrayOf(langCode),
+                                                                )
                                                             )
-                                                        )
+                                                        }
                                                     },
+                                                    onLoadMore = if (showAllFollowed) {
+                                                        { viewModel.loadMoreLanguage(langCode) }
+                                                    } else null,
                                                 )
                                             )
                                         )
@@ -562,19 +581,24 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
                                                     entry.id,
                                                     TvHomeRow(
                                                         title = spec.name,
-                                                        items = streams,
+                                                        items = if (showAllFollowed) streams else streams.take(30),
                                                         seeAllId = 0,
                                                         icon = R.drawable.tv_ic_gamepad,
-                                                        onSeeAll = {
-                                                            stopPreview()
-                                                            navigateToGame(
-                                                                com.github.andreyasadchy.xtra.model.ui.Game(
-                                                                    id = spec.gameId,
-                                                                    slug = spec.slug.ifBlank { null },
-                                                                    name = spec.name,
+                                                        onSeeAll = if (showAllFollowed) null else {
+                                                            {
+                                                                stopPreview()
+                                                                navigateToGame(
+                                                                    com.github.andreyasadchy.xtra.model.ui.Game(
+                                                                        id = spec.gameId,
+                                                                        slug = spec.slug.ifBlank { null },
+                                                                        name = spec.name,
+                                                                    )
                                                                 )
-                                                            )
+                                                            }
                                                         },
+                                                        onLoadMore = if (showAllFollowed) {
+                                                            { viewModel.loadMoreCategory(spec.id) }
+                                                        } else null,
                                                     )
                                                 )
                                             )
@@ -1082,7 +1106,8 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
             context?.let { com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.notifyPreviewSound(it, false) }
         }
         previewLogin.value = null
-        if (com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended || !isResumed) {
+        val lowRam = context?.let { com.github.andreyasadchy.xtra.ui.view.TvUi.isLowRamDevice(it) } == true
+        if (com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended || !isResumed || lowRam) {
             previewPlayer.value?.release()
             previewPlayer.value = null
         } else {

@@ -6,7 +6,13 @@ import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -20,6 +26,7 @@ object TvRecentChannels {
     const val MAX = 20
     const val FILTER_ALL = "all"
     const val FILTER_UNFOLLOWED = "unfollowed"
+    private const val WRITE_DEBOUNCE_MS = 4_500L
 
     data class Entry(
         val channelId: String?,
@@ -44,6 +51,12 @@ object TvRecentChannels {
 
     val changes = MutableStateFlow(0L)
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var cachedKey: String? = null
+    private var cachedEntries: List<Entry>? = null
+    private var dirty = false
+    private var pendingFlushJob: Job? = null
+
     private fun storageKey(context: Context): String =
         C.TV_RECENT_CHANNELS + TvAccounts.storageSuffix(context)
 
@@ -66,31 +79,47 @@ object TvRecentChannels {
 
     @Synchronized
     private fun readRaw(context: Context): List<Entry> {
-        val raw = context.prefs().getString(storageKey(context), null) ?: return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            val seen = HashSet<String>()
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val login = obj.optString("login").trim().takeIf { it.isNotEmpty() } ?: continue
-                    if (!seen.add(login.lowercase())) continue
-                    val channelId = obj.optString("channelId").trim().ifEmpty { null }
-                    val displayName = obj.optString("displayName").trim().ifEmpty { login }
-                    val avatarUrl = obj.optString("avatarUrl").trim().ifEmpty { null }
-                    val watchedAt = obj.optLong("watchedAt", 0L)
-                    add(
-                        Entry(
-                            channelId = channelId,
-                            login = login,
-                            displayName = displayName,
-                            avatarUrl = avatarUrl,
-                            watchedAt = watchedAt,
+        val appCtx = context.applicationContext
+        val key = storageKey(appCtx)
+        val cached = cachedEntries
+        if (cached != null && cachedKey == key) {
+            return cached
+        }
+        if (dirty && cachedKey != null && cached != null) {
+            persistLocked(appCtx, cachedKey!!, cached)
+        }
+        val raw = appCtx.prefs().getString(key, null)
+        val parsed = if (raw == null) {
+            emptyList()
+        } else {
+            runCatching {
+                val arr = JSONArray(raw)
+                val seen = HashSet<String>()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val login = obj.optString("login").trim().takeIf { it.isNotEmpty() } ?: continue
+                        if (!seen.add(login.lowercase())) continue
+                        val channelId = obj.optString("channelId").trim().ifEmpty { null }
+                        val displayName = obj.optString("displayName").trim().ifEmpty { login }
+                        val avatarUrl = obj.optString("avatarUrl").trim().ifEmpty { null }
+                        val watchedAt = obj.optLong("watchedAt", 0L)
+                        add(
+                            Entry(
+                                channelId = channelId,
+                                login = login,
+                                displayName = displayName,
+                                avatarUrl = avatarUrl,
+                                watchedAt = watchedAt,
+                            )
                         )
-                    )
+                    }
                 }
-            }
-        }.getOrDefault(emptyList())
+            }.getOrDefault(emptyList())
+        }
+        cachedKey = key
+        cachedEntries = parsed
+        return parsed
     }
 
     @Synchronized
@@ -123,7 +152,7 @@ object TvRecentChannels {
         )
         val updated = (listOf(merged) + existingList.filterNot { it.login.equals(cleanLogin, ignoreCase = true) })
             .take(MAX)
-        write(context, updated, notify = true)
+        write(context, updated, notify = true, immediate = false)
     }
 
     @Synchronized
@@ -148,7 +177,7 @@ object TvRecentChannels {
             }
         }
         if (modified) {
-            write(context, updated, notify = false)
+            write(context, updated, notify = false, immediate = false)
         }
     }
 
@@ -157,19 +186,59 @@ object TvRecentChannels {
         val current = readRaw(context)
         val updated = current.filterNot { it.login.equals(login, ignoreCase = true) }
         if (updated.size != current.size) {
-            write(context, updated, notify = true)
+            write(context, updated, notify = true, immediate = true)
         }
     }
 
     @Synchronized
     fun clear(context: Context) {
-        context.prefs().edit {
-            remove(storageKey(context))
+        val appCtx = context.applicationContext
+        val key = storageKey(appCtx)
+        pendingFlushJob?.cancel()
+        pendingFlushJob = null
+        dirty = false
+        cachedKey = key
+        cachedEntries = emptyList()
+        appCtx.prefs().edit {
+            remove(key)
         }
         changes.value = System.nanoTime()
     }
 
-    private fun write(context: Context, entries: List<Entry>, notify: Boolean) {
+    @Synchronized
+    fun flushPending(context: Context) {
+        pendingFlushJob?.cancel()
+        pendingFlushJob = null
+        if (!dirty) return
+        val key = cachedKey ?: return
+        val entries = cachedEntries ?: return
+        persistLocked(context.applicationContext, key, entries)
+    }
+
+    private fun write(context: Context, entries: List<Entry>, notify: Boolean, immediate: Boolean) {
+        val appCtx = context.applicationContext
+        val key = storageKey(appCtx)
+        val capped = entries.take(MAX)
+        cachedKey = key
+        cachedEntries = capped
+        if (immediate) {
+            pendingFlushJob?.cancel()
+            pendingFlushJob = null
+            persistLocked(appCtx, key, capped)
+        } else {
+            dirty = true
+            pendingFlushJob?.cancel()
+            pendingFlushJob = ioScope.launch {
+                delay(WRITE_DEBOUNCE_MS)
+                flushPending(appCtx)
+            }
+        }
+        if (notify) {
+            changes.value = System.nanoTime()
+        }
+    }
+
+    private fun persistLocked(appCtx: Context, key: String, entries: List<Entry>) {
         val arr = JSONArray()
         entries.take(MAX).forEach { e ->
             arr.put(
@@ -182,11 +251,9 @@ object TvRecentChannels {
                 }
             )
         }
-        context.prefs().edit {
-            putString(storageKey(context), arr.toString())
+        appCtx.prefs().edit {
+            putString(key, arr.toString())
         }
-        if (notify) {
-            changes.value = System.nanoTime()
-        }
+        dirty = false
     }
 }

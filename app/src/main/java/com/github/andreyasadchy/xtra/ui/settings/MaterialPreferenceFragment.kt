@@ -260,14 +260,16 @@ abstract class MaterialPreferenceFragment : PreferenceFragmentCompat() {
 
         val TV_HIDDEN_KEYS = listOf(
             "columnsPortrait", "columnsLandscape", "ui_scrolltop", "ui_theme_bottom_nav_color", "ui_theme_appbar_lift",
-            "player_rounded_corner_padding", "player_move_freely", "player_minimize", "player_aspect", "player_fullscreen",
-            "player_doubletap", "player_chatbartoggle", "chatWidth", "ui_draw_behind_cutouts",
+            "player_rounded_corner_padding", "player_move_freely", "player_free_zoom", "player_portrait_fullscreen", "player_portrait_auto_vertical", "player_minimize", "player_aspect", "player_fullscreen",
+            "player_doubletap", "player_chatbartoggle", "chatWidth", "chat_emote_suggestion_bar", "ui_draw_behind_cutouts",
             // phone only: picture-in-picture, background audio, headphones, mobile data, lock screen, buttons the TV player has not
             "player_picture_in_picture", "player_background_audio", "player_background_audio_locked",
             "player_disable_background_video", "player_use_background_audio_track", "player_background_audio_pip_closed",
             "player_background_audio_pip_locked", "player_handle_audio_becoming_noisy", "player_show_stream_notification_seekbar",
             "player_default_cellular_quality", "playerRewindV2", "playerForwardV2", "sleep_timer_lock", "admin_settings",
             "tv_back_minimizes_player",
+            // Google Cast sender: mobile UI only (the TV is a receiver itself)
+            "player_cast",
             // the theme is the one of Xtra TV; the start page has its own setting in the Xtra TV settings
             "theme_settings", "ui_startonfollowed",
             // a clock face for the sleep timer is made for a touch screen; the live notifications of Android are replaced

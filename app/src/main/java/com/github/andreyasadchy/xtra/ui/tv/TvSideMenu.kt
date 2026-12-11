@@ -107,7 +107,10 @@ class TvMenuState {
     var focusRequestToken by mutableIntStateOf(0)
     var suppressFocusCallback = false
     var isNowPlayingOpenFocused by mutableStateOf(false)
+    var isNowPlayingCloseFocused by mutableStateOf(false)
     internal var nowPlayingCloseFocusRequester: FocusRequester? = null
+
+    fun hasFocusedEntry(): Boolean = focusedId != 0 || isNowPlayingOpenFocused || isNowPlayingCloseFocused
 
     fun focusNowPlayingClose(): Boolean {
         val req = nowPlayingCloseFocusRequester ?: return false
@@ -117,6 +120,7 @@ class TvMenuState {
     fun requestFocusSelected() {
         focusedId = 0
         isNowPlayingOpenFocused = false
+        isNowPlayingCloseFocused = false
         suppressFocusCallback = true
         pendingFocus = true
         focusRequestToken++
@@ -158,6 +162,28 @@ private data class MenuPillBounds(
 )
 
 private class LastPillBoundsHolder(var value: MenuPillBounds? = null)
+
+internal fun resolveSideMenuVerticalTarget(
+    slotCount: Int,
+    currentSlot: Int,
+    selectedSlot: Int,
+    moveDown: Boolean,
+): Int {
+    if (slotCount <= 0) return -1
+    if (currentSlot in 0 until slotCount) {
+        return if (moveDown) {
+            if (currentSlot < slotCount - 1) currentSlot + 1 else -1
+        } else {
+            if (currentSlot > 0) currentSlot - 1 else -1
+        }
+    }
+    val anchor = if (selectedSlot in 0 until slotCount) selectedSlot else 0
+    return if (moveDown) {
+        (anchor + 1).coerceAtMost(slotCount - 1)
+    } else {
+        (anchor - 1).coerceAtLeast(0)
+    }
+}
 
 /**
  * Leanback side menu: the account at the top, search, the sections, then the settings.
@@ -230,6 +256,7 @@ fun TvSideMenu(state: TvMenuState, onClick: (Int) -> Unit) {
     LaunchedEffect(collapsed) {
         if (collapsed) {
             state.isNowPlayingOpenFocused = false
+            state.isNowPlayingCloseFocused = false
             userMovedInOpenMenu = false
             pillAnimating = false
             lastPillItemId = 0
@@ -293,12 +320,14 @@ fun TvSideMenu(state: TvMenuState, onClick: (Int) -> Unit) {
         state.nowPlayingCloseFocusRequester = if (playing != null && !collapsed) nowPlayingCloseRequester else null
         if (playing == null || collapsed || !menuHasFocus) {
             state.isNowPlayingOpenFocused = false
+            state.isNowPlayingCloseFocused = false
         }
     }
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
             state.nowPlayingCloseFocusRequester = null
             state.isNowPlayingOpenFocused = false
+            state.isNowPlayingCloseFocused = false
         }
     }
     val slots = buildList {
@@ -350,6 +379,8 @@ fun TvSideMenu(state: TvMenuState, onClick: (Int) -> Unit) {
                     scrollTargetIntoView(targetId)
                     val focusedOk = state.focusSelected() && focusedEntryId == targetId && menuHasFocus
                     if (focusedOk) {
+                        state.focusedId = targetId
+                        focusedRequester = state.requesters[targetId]
                         confirmedFrames++
                         if (confirmedFrames >= 2) {
                             state.pendingFocus = false
@@ -435,6 +466,7 @@ fun TvSideMenu(state: TvMenuState, onClick: (Int) -> Unit) {
                     focusedEntryId = 0
                     state.focusedId = 0
                     state.isNowPlayingOpenFocused = false
+                    state.isNowPlayingCloseFocused = false
                     pillAnimating = false
                     lastPillItemId = 0
                     lastDrawnPillBounds.value = null
@@ -506,9 +538,14 @@ fun TvSideMenu(state: TvMenuState, onClick: (Int) -> Unit) {
                     when (event.key) {
                         Key.DirectionUp -> {
                             userMovedInOpenMenu = true
-                            val slot = slots.indexOf(effectiveRequester)
-                            if (slot > 0) {
-                                val nextIndex = slot - 1
+                            val currentSlot = slots.indexOf(effectiveRequester)
+                            val selectedSlot = state.requesters[state.selected]?.let { slots.indexOf(it) } ?: -1
+                            val nextIndex = resolveSideMenuVerticalTarget(slots.size, currentSlot, selectedSlot, moveDown = false)
+                            if (nextIndex >= 0) {
+                                if (currentSlot < 0) {
+                                    state.pendingFocus = false
+                                    state.suppressFocusCallback = false
+                                }
                                 val nextRequester = slots[nextIndex]
                                 runCatching { nextRequester.requestFocus() }
                                 smoothKeepSlotVisible(nextIndex, nextRequester)
@@ -517,9 +554,14 @@ fun TvSideMenu(state: TvMenuState, onClick: (Int) -> Unit) {
                         }
                         Key.DirectionDown -> {
                             userMovedInOpenMenu = true
-                            val slot = slots.indexOf(effectiveRequester)
-                            if (slot in 0 until slots.lastIndex) {
-                                val nextIndex = slot + 1
+                            val currentSlot = slots.indexOf(effectiveRequester)
+                            val selectedSlot = state.requesters[state.selected]?.let { slots.indexOf(it) } ?: -1
+                            val nextIndex = resolveSideMenuVerticalTarget(slots.size, currentSlot, selectedSlot, moveDown = true)
+                            if (nextIndex >= 0) {
+                                if (currentSlot < 0) {
+                                    state.pendingFocus = false
+                                    state.suppressFocusCallback = false
+                                }
                                 val nextRequester = slots[nextIndex]
                                 runCatching { nextRequester.requestFocus() }
                                 smoothKeepSlotVisible(nextIndex, nextRequester)
@@ -592,6 +634,7 @@ fun TvSideMenu(state: TvMenuState, onClick: (Int) -> Unit) {
                                     focusedEntryId = 0
                                     state.focusedId = 0
                                     state.isNowPlayingOpenFocused = true
+                                    state.isNowPlayingCloseFocused = false
                                 } else if (!isFocused) {
                                     state.isNowPlayingOpenFocused = false
                                 }
@@ -602,6 +645,7 @@ fun TvSideMenu(state: TvMenuState, onClick: (Int) -> Unit) {
                                     focusedEntryId = 0
                                     state.focusedId = 0
                                     state.isNowPlayingOpenFocused = false
+                                    state.isNowPlayingCloseFocused = true
                                 }
                             },
                         )
@@ -694,6 +738,7 @@ fun TvSideMenu(state: TvMenuState, onClick: (Int) -> Unit) {
                             focusedEntryId = item.id
                             state.focusedId = item.id
                             state.isNowPlayingOpenFocused = false
+                            state.isNowPlayingCloseFocused = false
                             if (!state.suppressFocusCallback || item.id == state.selected) {
                                 state.suppressFocusCallback = false
                                 state.onFocusItem(item.id)
@@ -754,7 +799,7 @@ private fun AccountEntry(
             Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                 if (name != null && image != null) {
                     coil3.compose.AsyncImage(
-                        model = image,
+                        model = com.github.andreyasadchy.xtra.ui.tv.home.rememberSizedImageRequest(image, 128, 128),
                         contentDescription = null,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier
@@ -874,7 +919,7 @@ private fun NowPlayingBar(
                 Box(Modifier.size(30.dp)) {
                     if (!playing.image.isNullOrBlank() && !playing.audioOnly) {
                         coil3.compose.AsyncImage(
-                            model = playing.image,
+                            model = com.github.andreyasadchy.xtra.ui.tv.home.rememberSizedImageRequest(playing.image, 128, 128),
                             contentDescription = null,
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                             modifier = Modifier

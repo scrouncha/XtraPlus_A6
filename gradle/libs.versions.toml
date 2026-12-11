@@ -20,10 +20,13 @@ lifecycle = "2.11.0"
 markwon = "4.6.2"
 material = "1.14.0"
 media3 = "1.11.1"
+mediarouter = "1.9.0"
 navigation = "2.10.2"
 okhttp = "5.5.1"
 paging = "3.5.3"
+play-services-cast = "23.0.0"
 preference = "1.2.1"
+profileinstaller = "1.4.1"
 recyclerview = "1.4.0"
 room = "2.8.5"
 serialization = "1.12.0"
@@ -72,7 +75,10 @@ navigation-ui = { module = "androidx.navigation:navigation-ui", version.ref = "n
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-logging = { module = "com.squareup.okhttp3:logging-interceptor", version.ref = "okhttp" }
 paging-runtime = { module = "androidx.paging:paging-runtime", version.ref = "paging" }
+mediarouter = { module = "androidx.mediarouter:mediarouter", version.ref = "mediarouter" }
+play-services-cast-framework = { module = "com.google.android.gms:play-services-cast-framework", version.ref = "play-services-cast" }
 preference-ktx = { module = "androidx.preference:preference-ktx", version.ref = "preference" }
+profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 recyclerview = { module = "androidx.recyclerview:recyclerview", version.ref = "recyclerview" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 room-paging = { module = "androidx.room:room-paging", version.ref = "room" }

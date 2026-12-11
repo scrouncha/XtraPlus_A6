@@ -497,6 +497,9 @@ object TvBackup {
     /** Builds the backup archive in memory (settings XML, TV favorites/stats XML, and Room database — never Twitch tokens). */
     fun buildBackupZip(context: Context): ByteArray {
         val appContext = context.applicationContext
+        TvVodHistorySync.flushPendingLiveSessions(appContext)
+        TvRecentChannels.flushPending(appContext)
+        TvStats.flushPending(appContext)
         val app = appContext as? XtraApp
         val dbFile = ensureHealthyDatabaseFile(appContext)
         runCatching {

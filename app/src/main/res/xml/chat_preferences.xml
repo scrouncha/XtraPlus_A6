@@ -24,6 +24,48 @@
 
     <SwitchPreferenceCompat
         android:defaultValue="false"
+        android:key="chat_alternating_rows"
+        android:summary="@string/chat_alternating_rows_summary"
+        android:title="@string/chat_alternating_rows"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false" />
+
+    <SwitchPreferenceCompat
+        android:defaultValue="false"
+        android:key="chat_message_dividers"
+        android:summary="@string/chat_message_dividers_summary"
+        android:title="@string/chat_message_dividers"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false" />
+
+    <ListPreference
+        android:defaultValue="0"
+        android:entries="@array/chatMessageSpacingEntries"
+        android:entryValues="@array/chatMessageSpacingValues"
+        android:key="chat_message_spacing"
+        android:summary="%s"
+        android:title="@string/chat_message_spacing"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false" />
+
+    <SwitchPreferenceCompat
+        android:defaultValue="false"
+        android:key="chat_text_shadow"
+        android:summary="@string/chat_text_shadow_summary"
+        android:title="@string/chat_text_shadow"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false" />
+
+    <SwitchPreferenceCompat
+        android:defaultValue="true"
+        android:key="chat_emote_suggestion_bar"
+        android:summary="@string/chat_emote_suggestion_bar_summary"
+        android:title="@string/chat_emote_suggestion_bar"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false" />
+
+    <SwitchPreferenceCompat
+        android:defaultValue="false"
         android:key="chat_timestamps"
         android:title="@string/timestamps"
         app:iconSpaceReserved="false"
@@ -339,10 +381,10 @@
         app:isPreferenceVisible="@bool/isTv"
         app:singleLineTitle="false" />
 
-    <SwitchPreferenceCompat
-        android:defaultValue="true"
-        android:key="chat_predictions_show"
-        android:title="@string/show_predictions"
+    <Preference
+        android:key="chat_predictions_mode_pref"
+        android:persistent="false"
+        android:title="@string/tv_chat_predictions_in_chat"
         app:iconSpaceReserved="false"
         app:singleLineTitle="false" />
 

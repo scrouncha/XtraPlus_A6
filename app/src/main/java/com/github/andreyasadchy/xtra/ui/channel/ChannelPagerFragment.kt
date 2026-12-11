@@ -570,6 +570,8 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                                     }
                                 }
                                 childFragmentManager.findFragmentByTag("f${b.viewPager.adapter?.getItemId(position) ?: position}").let { fragment ->
+                                    b.sortBar.recoverVodsAction.visibility = View.GONE
+                                    b.sortBar.recoverVodsAction.setOnClickListener(null)
                                     if (fragment is Sortable) {
                                         fragment.setupSortBar(b.sortBar)
                                         b.sortBar.root.doOnLayout { v ->
@@ -583,6 +585,7 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                                             if (v.isInLayout) v.post(updateToolbarHeight) else updateToolbarHeight()
                                         }
                                     }
+                                    com.github.andreyasadchy.xtra.ui.view.TvHeader.refresh(b.root)
                                 }
                             }
                         }

@@ -116,6 +116,34 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private var messagingEnabled = false
 
     private var autoCompleteAdapter: AutoCompleteAdapter<Any>? = null
+    private var emoteSuggestionBarAdapter: EmoteSuggestionBarAdapter? = null
+    private var activeEmoteToken: EmoteSuggestionMatcher.TokenRange? = null
+    private var chatDividerDecoration: RecyclerView.ItemDecoration? = null
+
+    private fun updateChatDividerDecoration(recyclerView: RecyclerView, showDividers: Boolean, isLightTheme: Boolean) {
+        chatDividerDecoration?.let { recyclerView.removeItemDecoration(it) }
+        chatDividerDecoration = null
+        if (!showDividers || adapter?.singleLine == true) return
+        val dividerPaint = android.graphics.Paint().apply {
+            color = if (isLightTheme) 0x1F000000 else 0x22FFFFFF
+            strokeWidth = (1f * resources.displayMetrics.density).coerceAtLeast(1f)
+        }
+        val decoration = object : RecyclerView.ItemDecoration() {
+            override fun onDrawOver(c: android.graphics.Canvas, parent: RecyclerView, state: RecyclerView.State) {
+                if (adapter?.singleLine == true) return
+                val left = parent.paddingLeft.toFloat()
+                val right = (parent.width - parent.paddingRight).toFloat()
+                val childCount = parent.childCount
+                for (i in 0 until childCount - 1) {
+                    val child = parent.getChildAt(i)
+                    val y = child.bottom.toFloat()
+                    c.drawLine(left, y, right, y, dividerPaint)
+                }
+            }
+        }
+        chatDividerDecoration = decoration
+        recyclerView.addItemDecoration(decoration)
+    }
 
     private val backPressedCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
@@ -256,11 +284,19 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             editText.clearFocus()
                             ImageClickedDialog.newInstance(url, name, format, isAnimated, source, thirdParty, emoteId).show(this@ChatFragment.childFragmentManager, "imageDialog")
                         },
+                        alternatingRows = requireContext().prefs().getBoolean(C.CHAT_ALTERNATING_ROWS, false),
+                        messageSpacingLevel = requireContext().prefs().getString(C.CHAT_MESSAGE_SPACING, "0")?.toIntOrNull() ?: 0,
+                        textShadow = requireContext().prefs().getBoolean(C.CHAT_TEXT_SHADOW, false),
                     )
+                    val showDividers = requireContext().prefs().getBoolean(C.CHAT_MESSAGE_DIVIDERS, false)
+                    val isLightChatTheme = requireContext().obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.isLightTheme)).use {
+                        it.getBoolean(0, false)
+                    }
                     recyclerView.let {
                         it.adapter = adapter
                         it.itemAnimator = null
                         it.layoutManager = LinearLayoutManager(context).apply { stackFromEnd = true }
+                        updateChatDividerDecoration(it, showDividers, isLightChatTheme)
                         it.addOnScrollListener(object : RecyclerView.OnScrollListener() {
                             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                                 super.onScrollStateChanged(recyclerView, newState)
@@ -306,6 +342,26 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         }
                     }
                     if (enableMessaging) {
+                        val isTvDevice = resources.getBoolean(R.bool.isTv)
+                        val emoteBarEnabled = !isTvDevice && requireContext().prefs().getBoolean(C.CHAT_EMOTE_SUGGESTION_BAR, true)
+                        if (emoteBarEnabled) {
+                            emoteSuggestionBarAdapter = EmoteSuggestionBarAdapter(requireContext()) { emote ->
+                                val name = emote.name ?: return@EmoteSuggestionBarAdapter
+                                val editable = editText.text ?: return@EmoteSuggestionBarAdapter
+                                val token = activeEmoteToken
+                                val cursor = editText.selectionStart.coerceIn(0, editable.length)
+                                val replaceStart = token?.start?.coerceIn(0, editable.length) ?: cursor
+                                val replaceEnd = token?.end?.coerceIn(replaceStart, editable.length) ?: cursor
+                                val insertion = "$name "
+                                editable.replace(replaceStart, replaceEnd, insertion)
+                                editText.setSelection((replaceStart + insertion.length).coerceAtMost(editable.length))
+                                activeEmoteToken = null
+                                emoteSuggestionBar.visibility = View.GONE
+                            }
+                            emoteSuggestionBar.layoutManager = LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false)
+                            emoteSuggestionBar.adapter = emoteSuggestionBarAdapter
+                            emoteSuggestionBar.itemAnimator = null
+                        }
                         viewModel.loadRecentEmotes()
                         viewLifecycleOwner.lifecycleScope.launch {
                             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -339,6 +395,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                     notifyDataSetChanged()
                                 }
                                 setNotifyOnChange(hasFocus)
+                                if (!hasFocus) {
+                                    activeEmoteToken = null
+                                    emoteSuggestionBar.visibility = View.GONE
+                                }
                             }
                         }
                         editText.addTextChangedListener(onTextChanged = { text, _, _, _ ->
@@ -348,6 +408,33 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             } else {
                                 send.visibility = View.GONE
                                 clear.visibility = View.GONE
+                            }
+                            if (emoteBarEnabled) {
+                                val seq = text ?: ""
+                                val cursor = editText.selectionStart.coerceIn(0, seq.length)
+                                val token = EmoteSuggestionMatcher.extractToken(seq, cursor)
+                                if (token != null) {
+                                    val emotes = synchronized(viewModel.autoCompleteList) {
+                                        viewModel.autoCompleteList.filterIsInstance<Emote>()
+                                    }
+                                    val matches = EmoteSuggestionMatcher.match(
+                                        query = token.query,
+                                        emotes = emotes,
+                                        recentEmoteNames = latestRecentEmoteNames.toSet(),
+                                    )
+                                    if (matches.isNotEmpty()) {
+                                        activeEmoteToken = token
+                                        emoteSuggestionBarAdapter?.submitList(matches)
+                                        emoteSuggestionBar.visibility = View.VISIBLE
+                                        editText.dismissDropDown()
+                                    } else {
+                                        activeEmoteToken = null
+                                        emoteSuggestionBar.visibility = View.GONE
+                                    }
+                                } else {
+                                    activeEmoteToken = null
+                                    emoteSuggestionBar.visibility = View.GONE
+                                }
                             }
                         })
                         editText.setTokenizer(SpaceTokenizer())
@@ -735,6 +822,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                     predictionLayout.visibility = View.GONE
                                     viewModel.predictionSecondsLeft.value = null
                                     viewModel.predictionTimer?.cancel()
+                                    viewModel.cancelPredictionTimeout()
+                                    lastChatPrediction = null
                                     viewModel.predictionClosed = true
                                     viewModel.hidePrediction.value = false
                                     (parentFragment as? PlayerFragment)?.onTvPredictionHidden(clearActive = true)
@@ -743,91 +832,16 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         }
                     }
                     predictionClose.setOnClickListener {
-                        predictionLayout.visibility = View.GONE
-                        viewModel.predictionSecondsLeft.value = null
-                        viewModel.predictionTimer?.cancel()
-                        viewModel.predictionClosed = true
+                        hidePredictionBannerManually()
                         (parentFragment as? PlayerFragment)?.onTvPredictionHidden(clearActive = false)
                     }
                     viewLifecycleOwner.lifecycleScope.launch {
                         repeatOnLifecycle(Lifecycle.State.STARTED) {
                             viewModel.prediction.collectLatest { prediction ->
                                 if (prediction != null) {
+                                    lastChatPrediction = prediction
                                     (parentFragment as? PlayerFragment)?.onTvPredictionEvent(prediction)
-                                    val showChatBanner = requireContext().prefs().getBoolean(C.CHAT_PREDICTIONS_SHOW, true)
-                                    if (!viewModel.predictionClosed && showChatBanner) {
-                                        when (prediction.status) {
-                                            "ACTIVE" -> {
-                                                predictionLayout.visibility = View.VISIBLE
-                                                predictionTitle.text = getString(R.string.prediction_title, prediction.title)
-                                                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
-                                                predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
-                                                    getString(
-                                                        R.string.prediction_outcome,
-                                                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
-                                                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
-                                                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
-                                                        it.title
-                                                    )
-                                                }
-                                                predictionStatus.visibility = View.VISIBLE
-                                            }
-                                            "LOCKED" -> {
-                                                predictionLayout.visibility = View.VISIBLE
-                                                predictionTitle.text = getString(R.string.prediction_title, prediction.title)
-                                                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
-                                                predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
-                                                    getString(
-                                                        R.string.prediction_outcome,
-                                                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
-                                                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
-                                                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
-                                                        it.title
-                                                    )
-                                                }
-                                                viewModel.predictionSecondsLeft.value = null
-                                                viewModel.predictionTimer?.cancel()
-                                                viewModel.startPredictionTimeout { predictionLayout.visibility = View.GONE }
-                                                predictionStatus.visibility = View.VISIBLE
-                                                predictionStatus.text = getString(R.string.prediction_locked)
-                                            }
-                                            "CANCELED", "CANCEL_PENDING", "RESOLVED", "RESOLVE_PENDING" -> {
-                                                predictionLayout.visibility = View.VISIBLE
-                                                predictionTitle.text = getString(R.string.prediction_title, prediction.title)
-                                                val resolved = prediction.status == "RESOLVED" || prediction.status == "RESOLVE_PENDING"
-                                                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
-                                                predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
-                                                    getString(
-                                                        if (resolved && prediction.winningOutcomeId != null && prediction.winningOutcomeId == it.id) {
-                                                            R.string.prediction_outcome_winner
-                                                        } else {
-                                                            R.string.prediction_outcome
-                                                        },
-                                                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
-                                                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
-                                                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
-                                                        it.title
-                                                    )
-                                                }
-                                                viewModel.predictionSecondsLeft.value = null
-                                                viewModel.predictionTimer?.cancel()
-                                                viewModel.startPredictionTimeout { predictionLayout.visibility = View.GONE }
-                                                if (resolved) {
-                                                    predictionStatus.visibility = View.GONE
-                                                } else {
-                                                    predictionStatus.visibility = View.VISIBLE
-                                                    predictionStatus.text = getString(R.string.prediction_refunded)
-                                                }
-                                            }
-                                            else -> {
-                                                predictionLayout.visibility = View.GONE
-                                                viewModel.predictionSecondsLeft.value = null
-                                                viewModel.predictionTimer?.cancel()
-                                                viewModel.predictionClosed = true
-                                                (parentFragment as? PlayerFragment)?.onTvPredictionHidden(clearActive = true)
-                                            }
-                                        }
-                                    }
+                                    renderChatPredictionBanner(prediction)
                                     viewModel.prediction.value = null
                                 }
                             }
@@ -1059,11 +1073,183 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         }
     }
 
+    /** TV-only: reply target metadata for a highlighted chat message. */
+    data class TvReplyTarget(
+        val id: String,
+        val userName: String,
+        val preview: String,
+    )
+
+    private fun isTvReplyable(msg: ChatMessage): Boolean =
+        msg.type == ChatMessage.USER_MESSAGE &&
+            !msg.id.isNullOrBlank() &&
+            !msg.deleted &&
+            (!msg.userName.isNullOrBlank() || !msg.userLogin.isNullOrBlank())
+
+    private fun toTvReplyTarget(msg: ChatMessage): TvReplyTarget? {
+        val id = msg.id?.takeIf { it.isNotBlank() } ?: return null
+        val display = msg.userName?.takeIf { it.isNotBlank() }
+            ?: msg.userLogin?.takeIf { it.isNotBlank() }
+            ?: return null
+        val snippet = (msg.message ?: msg.systemMsg).orEmpty()
+            .replace('\n', ' ')
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(80)
+        return TvReplyTarget(id = id, userName = display, preview = snippet)
+    }
+
+    private fun ensureTvIndexVisible(recyclerView: RecyclerView, index: Int) {
+        val lm = recyclerView.layoutManager as? LinearLayoutManager ?: run {
+            recyclerView.scrollToPosition(index)
+            return
+        }
+        val firstComplete = lm.findFirstCompletelyVisibleItemPosition()
+        val lastComplete = lm.findLastCompletelyVisibleItemPosition()
+        if (firstComplete == RecyclerView.NO_POSITION || lastComplete == RecyclerView.NO_POSITION) {
+            recyclerView.scrollToPosition(index)
+            return
+        }
+        val pad = (recyclerView.height * 0.12f).toInt().coerceAtLeast(0)
+        if (index < firstComplete) {
+            lm.scrollToPositionWithOffset(index, pad)
+        } else if (index > lastComplete) {
+            recyclerView.scrollToPosition(index)
+        }
+    }
+
+    /** TV-only: highlights the newest visible replyable chat message when entering scroll/select mode. */
+    fun initTvSelectedMessage(): Boolean {
+        val b = _binding ?: return false
+        val lm = b.recyclerView.layoutManager as? LinearLayoutManager
+        val chosenId = synchronized(viewModel.chatMessages) {
+            val list = viewModel.chatMessages
+            if (list.isEmpty()) return@synchronized null
+            val lastVis = lm?.findLastVisibleItemPosition()
+                ?.takeIf { it in list.indices }
+                ?: list.lastIndex
+            val firstVis = lm?.findFirstVisibleItemPosition()
+                ?.takeIf { it in list.indices }
+                ?: 0
+            // Prefer the bottom-most visible replyable message; fall back to newest in list.
+            var found: String? = null
+            for (i in lastVis downTo firstVis) {
+                if (isTvReplyable(list[i])) {
+                    found = list[i].id
+                    break
+                }
+            }
+            if (found == null) {
+                for (i in list.lastIndex downTo 0) {
+                    if (isTvReplyable(list[i])) {
+                        found = list[i].id
+                        break
+                    }
+                }
+            }
+            found
+        }
+        adapter?.setTvHighlightedMessageId(chosenId, b.recyclerView)
+        return chosenId != null
+    }
+
+    /**
+     * TV-only: moves message highlight up ([direction] < 0, older) or down ([direction] > 0, newer)
+     * across replyable chat messages and keeps the selected message cleanly visible.
+     * Returns true if a replyable message is highlighted after stepping.
+     */
+    fun stepTvSelectedMessage(direction: Int): Boolean {
+        val b = _binding ?: return false
+        val currentId = adapter?.tvHighlightedMessageId
+        val result: Pair<Int, String>? = synchronized(viewModel.chatMessages) {
+            val list = viewModel.chatMessages
+            if (list.isEmpty()) return@synchronized null
+            val currentIdx = if (!currentId.isNullOrBlank()) {
+                list.indexOfLast { it.type == ChatMessage.USER_MESSAGE && it.id == currentId }
+            } else {
+                -1
+            }
+            if (currentIdx < 0) {
+                val fallbackIdx = list.indexOfLast { isTvReplyable(it) }
+                if (fallbackIdx >= 0) fallbackIdx to list[fallbackIdx].id!! else null
+            } else if (direction < 0) {
+                var target = -1
+                for (i in (currentIdx - 1) downTo 0) {
+                    if (isTvReplyable(list[i])) {
+                        target = i
+                        break
+                    }
+                }
+                if (target >= 0) target to list[target].id!! else currentIdx to list[currentIdx].id!!
+            } else {
+                var target = -1
+                for (i in (currentIdx + 1) until list.size) {
+                    if (isTvReplyable(list[i])) {
+                        target = i
+                        break
+                    }
+                }
+                if (target >= 0) target to list[target].id!! else currentIdx to list[currentIdx].id!!
+            }
+        }
+        if (result == null) return false
+        val (targetIndex, targetId) = result
+        tvScrollPaused = true
+        adapter?.setTvHighlightedMessageId(targetId, b.recyclerView)
+        ensureTvIndexVisible(b.recyclerView, targetIndex)
+        b.btnDown.isVisible = b.recyclerView.canScrollVertically(1) && adapter?.singleLine != true
+        return true
+    }
+
+    /** TV-only: snaps message highlight to a visible replyable message after a Page Up/Down jump. */
+    fun snapTvSelectedMessageToViewport(preferTop: Boolean): Boolean {
+        val b = _binding ?: return false
+        val lm = b.recyclerView.layoutManager as? LinearLayoutManager ?: return false
+        val chosenId = synchronized(viewModel.chatMessages) {
+            val list = viewModel.chatMessages
+            if (list.isEmpty()) return@synchronized null
+            val firstVis = lm.findFirstVisibleItemPosition().coerceIn(0, list.lastIndex)
+            val lastVis = lm.findLastVisibleItemPosition().coerceIn(firstVis, list.lastIndex)
+            if (preferTop) {
+                for (i in firstVis..lastVis) {
+                    if (isTvReplyable(list[i])) return@synchronized list[i].id
+                }
+            } else {
+                for (i in lastVis downTo firstVis) {
+                    if (isTvReplyable(list[i])) return@synchronized list[i].id
+                }
+            }
+            null
+        }
+        if (chosenId != null) {
+            adapter?.setTvHighlightedMessageId(chosenId, b.recyclerView)
+            return true
+        }
+        return adapter?.tvHighlightedMessageId != null
+    }
+
+    /** TV-only: returns the currently highlighted replyable chat message, if any. */
+    fun getTvSelectedMessage(): TvReplyTarget? {
+        val currentId = adapter?.tvHighlightedMessageId?.takeIf { it.isNotBlank() } ?: return null
+        return synchronized(viewModel.chatMessages) {
+            val msg = viewModel.chatMessages.lastOrNull { it.type == ChatMessage.USER_MESSAGE && it.id == currentId }
+                ?: return@synchronized null
+            if (!isTvReplyable(msg)) return@synchronized null
+            toTvReplyTarget(msg)
+        }
+    }
+
+    /** TV-only: clears any active chat message highlight. */
+    fun clearTvSelectedMessage() {
+        adapter?.setTvHighlightedMessageId(null, _binding?.recyclerView)
+    }
+
     /** TV-only: pauses or resumes automatic scrolling to latest chat messages. */
     fun setTvScrollPaused(paused: Boolean) {
         tvScrollPaused = paused
         val b = _binding ?: return
         if (!paused) {
+            clearTvSelectedMessage()
             scrollTvChatToBottom()
         } else {
             b.btnDown.isVisible = b.recyclerView.canScrollVertically(1) && adapter?.singleLine != true
@@ -1216,6 +1402,15 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         adapter.emoteSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, (prefs.getString(C.CHAT_EMOTE_SIZE, "29.5")?.toFloatOrNull() ?: 29.5f) * sizeModifier, metrics).toInt()
         adapter.badgeSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, (prefs.getString(C.CHAT_BADGE_SIZE, "18.5")?.toFloatOrNull() ?: 18.5f) * sizeModifier, metrics).toInt()
         adapter.gifSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, (prefs.getString(C.CHAT_GIF_SIZE, "79.5")?.toFloatOrNull() ?: 79.5f) * sizeModifier, metrics).toInt()
+        adapter.alternatingRows = prefs.getBoolean(C.CHAT_ALTERNATING_ROWS, false)
+        adapter.messageSpacingLevel = prefs.getString(C.CHAT_MESSAGE_SPACING, "0")?.toIntOrNull() ?: 0
+        adapter.textShadow = prefs.getBoolean(C.CHAT_TEXT_SHADOW, false)
+        val isLightChatTheme = requireContext().obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.isLightTheme)).use {
+            it.getBoolean(0, false)
+        }
+        _binding?.recyclerView?.let { rv ->
+            updateChatDividerDecoration(rv, prefs.getBoolean(C.CHAT_MESSAGE_DIVIDERS, false), isLightChatTheme)
+        }
         @Suppress("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
     }
@@ -1832,6 +2027,142 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             manuallyHiddenPinId = pin.id
         }
         refreshPinnedBanner()
+    }
+
+    private var lastChatPrediction: com.github.andreyasadchy.xtra.model.chat.Prediction? = null
+
+    fun isPredictionBannerVisible(): Boolean = _binding?.predictionLayout?.isVisible == true
+
+    fun hidePredictionBannerManually() {
+        val b = _binding ?: return
+        b.predictionLayout.visibility = View.GONE
+        viewModel.cancelPredictionTimeout()
+        viewModel.predictionClosed = true
+    }
+
+    fun refreshPredictionBannerMode() {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val mode = C.getChatPredictionsMode(ctx.prefs())
+        if (mode == 0) {
+            b.predictionLayout.visibility = View.GONE
+            viewModel.cancelPredictionTimeout()
+            return
+        }
+        val pred = lastChatPrediction ?: return
+        if (pred.status == "ACTIVE") {
+            if (mode == 2) {
+                viewModel.cancelPredictionTimeout()
+                viewModel.predictionAutoHiddenId = null
+                if (!viewModel.predictionClosed) {
+                    renderChatPredictionBanner(pred)
+                }
+            } else if (mode == 1 && !viewModel.predictionClosed) {
+                viewModel.predictionActiveTimerId = null
+                viewModel.predictionAutoHiddenId = null
+                renderChatPredictionBanner(pred)
+            }
+        }
+    }
+
+    private fun renderChatPredictionBanner(prediction: com.github.andreyasadchy.xtra.model.chat.Prediction) {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val mode = C.getChatPredictionsMode(ctx.prefs())
+        if (viewModel.predictionClosed || mode == 0) {
+            b.predictionLayout.visibility = View.GONE
+            return
+        }
+        val predId = prediction.id ?: prediction.title
+        when (prediction.status) {
+            "ACTIVE" -> {
+                if (mode == 1 && predId != null && viewModel.predictionAutoHiddenId == predId) {
+                    b.predictionLayout.visibility = View.GONE
+                    return
+                }
+                b.predictionLayout.visibility = View.VISIBLE
+                b.predictionTitle.text = getString(R.string.prediction_title, prediction.title)
+                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
+                b.predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
+                    getString(
+                        R.string.prediction_outcome,
+                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
+                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
+                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
+                        it.title
+                    )
+                }
+                b.predictionStatus.visibility = View.VISIBLE
+                if (mode == 1 && predId != null && viewModel.predictionActiveTimerId != predId) {
+                    viewModel.predictionActiveTimerId = predId
+                    viewModel.startPredictionTimeout(delaySeconds = 30) {
+                        viewModel.predictionAutoHiddenId = predId
+                        _binding?.predictionLayout?.visibility = View.GONE
+                    }
+                } else if (mode == 2) {
+                    viewModel.cancelPredictionTimeout()
+                }
+            }
+            "LOCKED" -> {
+                b.predictionLayout.visibility = View.VISIBLE
+                b.predictionTitle.text = getString(R.string.prediction_title, prediction.title)
+                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
+                b.predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
+                    getString(
+                        R.string.prediction_outcome,
+                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
+                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
+                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
+                        it.title
+                    )
+                }
+                viewModel.predictionSecondsLeft.value = null
+                viewModel.predictionTimer?.cancel()
+                viewModel.startPredictionTimeout(delaySeconds = 20) {
+                    _binding?.predictionLayout?.visibility = View.GONE
+                }
+                b.predictionStatus.visibility = View.VISIBLE
+                b.predictionStatus.text = getString(R.string.prediction_locked)
+            }
+            "CANCELED", "CANCEL_PENDING", "RESOLVED", "RESOLVE_PENDING" -> {
+                b.predictionLayout.visibility = View.VISIBLE
+                b.predictionTitle.text = getString(R.string.prediction_title, prediction.title)
+                val resolved = prediction.status == "RESOLVED" || prediction.status == "RESOLVE_PENDING"
+                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
+                b.predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
+                    getString(
+                        if (resolved && prediction.winningOutcomeId != null && prediction.winningOutcomeId == it.id) {
+                            R.string.prediction_outcome_winner
+                        } else {
+                            R.string.prediction_outcome
+                        },
+                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
+                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
+                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
+                        it.title
+                    )
+                }
+                viewModel.predictionSecondsLeft.value = null
+                viewModel.predictionTimer?.cancel()
+                viewModel.startPredictionTimeout(delaySeconds = 20) {
+                    _binding?.predictionLayout?.visibility = View.GONE
+                }
+                if (resolved) {
+                    b.predictionStatus.visibility = View.GONE
+                } else {
+                    b.predictionStatus.visibility = View.VISIBLE
+                    b.predictionStatus.text = getString(R.string.prediction_refunded)
+                }
+            }
+            else -> {
+                b.predictionLayout.visibility = View.GONE
+                viewModel.predictionSecondsLeft.value = null
+                viewModel.predictionTimer?.cancel()
+                viewModel.cancelPredictionTimeout()
+                viewModel.predictionClosed = true
+                (parentFragment as? PlayerFragment)?.onTvPredictionHidden(clearActive = true)
+            }
+        }
     }
 
     fun refreshPinnedBanner() {

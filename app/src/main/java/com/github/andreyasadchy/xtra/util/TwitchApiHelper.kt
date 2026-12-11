@@ -283,6 +283,33 @@ object TwitchApiHelper {
     }
 
     /**
+     * True when the user has signed in with the Android / TV device code login (`twitch.tv/activate`),
+     * which Twitch accepts for Channel Points, Drops, Polls, Predictions, and Clip creation without Client-Integrity.
+     */
+    fun hasTvCodeToken(context: Context): Boolean =
+        !context.tokenPrefs().getString(C.GQL_TOKEN2, null).isNullOrBlank()
+
+    /**
+     * True when the user is signed in via the Twitch web login page only (without a TV code token).
+     */
+    fun isWebLoginOnly(context: Context): Boolean =
+        !hasTvCodeToken(context) && !context.tokenPrefs().getString(C.GQL_TOKEN_WEB, null).isNullOrBlank()
+
+    /**
+     * True when a manual GQL action failed due to Twitch requiring TV code login / Client-Integrity
+     * while the user is only signed in via Web Login.
+     */
+    fun isTvCodeLoginError(context: Context, errorMessage: String?): Boolean {
+        if (!isWebLoginOnly(context)) return false
+        val msg = errorMessage?.lowercase() ?: return false
+        return msg.contains("integrity") ||
+            msg.contains("unauthenticated") ||
+            msg.contains("unauthorized") ||
+            msg.contains("forbidden") ||
+            msg.contains("authentication")
+    }
+
+    /**
      * True when account write mutations (follow/unfollow/notifications) should recover from
      * `failed integrity check` via [com.github.andreyasadchy.xtra.ui.common.IntegrityDialog]:
      * either the user manually enabled integrity, or they are logged in on mobile exclusively
@@ -292,9 +319,7 @@ object TwitchApiHelper {
     fun shouldUseIntegrityForAccountMutation(context: Context): Boolean {
         if (context.prefs().getBoolean(C.ENABLE_INTEGRITY, false)) return true
         if (com.github.andreyasadchy.xtra.ui.view.TvUi.isTv(context)) return false
-        val hasCodeToken = !context.tokenPrefs().getString(C.GQL_TOKEN2, null).isNullOrBlank()
-        val hasWebToken = !context.tokenPrefs().getString(C.GQL_TOKEN_WEB, null).isNullOrBlank()
-        return !hasCodeToken && hasWebToken
+        return isWebLoginOnly(context)
     }
 
     /**

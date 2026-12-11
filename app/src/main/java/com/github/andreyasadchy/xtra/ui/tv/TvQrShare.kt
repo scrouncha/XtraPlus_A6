@@ -163,11 +163,12 @@ object TvQrShare {
                 if (finalUrl != null) {
                     clipUrl = finalUrl
                 } else {
-                    TvToast.makeText(
-                        context,
-                        context.getString(R.string.tv_clip_failed, result.error ?: "ERROR"),
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    val toastText = if (TwitchApiHelper.isTvCodeLoginError(context, result.error)) {
+                        context.getString(R.string.tv_code_login_required_toast)
+                    } else {
+                        context.getString(R.string.tv_clip_failed, result.error ?: "ERROR")
+                    }
+                    TvToast.makeText(context, toastText, Toast.LENGTH_LONG).show()
                     dismiss()
                 }
             }

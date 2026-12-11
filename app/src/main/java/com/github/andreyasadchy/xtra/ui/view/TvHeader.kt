@@ -374,6 +374,9 @@ object TvHeader {
             }
         }
         appBar.findViewById<View>(R.id.sortBar)?.takeIf { visible(it) }?.let { sortBar ->
+            sortBar.findViewById<View>(R.id.recoverVodsAction)?.takeIf { it.visibility == View.VISIBLE }?.let { recoverBtn ->
+                right.add(Action("recover_vods", context.getString(R.string.tv_recover_vods), R.drawable.tv_ic_history) { recoverBtn.performClick() })
+            }
             val sortText = sortBar.findViewById<TextView>(R.id.sortText)?.text?.toString()?.takeIf { it.isNotBlank() }
             val filters = sortBar.findViewById<TextView>(R.id.filtersText)?.takeIf { it.visibility == View.VISIBLE }?.text?.toString()?.takeIf { it.isNotBlank() }
             // "Sort: viewers ↓ · language": what it does, then what the list is sorted by

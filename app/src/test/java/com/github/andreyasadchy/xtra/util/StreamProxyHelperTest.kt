@@ -106,6 +106,33 @@ class StreamProxyHelperTest {
     }
 
     @Test
+    fun applyToOkHttpBuilderLeavesProxyAddressUnresolved() {
+        val cases = listOf(
+            Triple("proxy.nonexistent.invalid", 8080, java.net.Proxy.Type.HTTP),
+            Triple("https://secure-proxy.nonexistent.invalid", 443, java.net.Proxy.Type.HTTP),
+            Triple("socks5://socks-proxy.nonexistent.invalid", 1080, java.net.Proxy.Type.SOCKS),
+        )
+        for ((host, port, expectedType) in cases) {
+            val client = okhttp3.OkHttpClient.Builder().apply {
+                val applied = StreamProxyHelper.applyToOkHttpBuilder(
+                    builder = this,
+                    rawHost = host,
+                    rawPort = port,
+                    user = "u",
+                    password = "p",
+                )
+                assertTrue("Expected proxy to apply for $host", applied)
+            }.build()
+            val proxy = client.proxy
+            assertEquals(expectedType, proxy?.type())
+            val addr = proxy?.address() as? java.net.InetSocketAddress
+            assertTrue("Expected InetSocketAddress for $host", addr != null)
+            assertTrue("Expected unresolved InetSocketAddress for $host to avoid main-thread DNS", addr!!.isUnresolved)
+            assertEquals(port, addr.port)
+        }
+    }
+
+    @Test
     fun endToEndSocks5NoAuthMullvadStyleWorksWithOkHttp() {
         val target = startHttpEchoServer("SOCKS5-NOAUTH-OK")
         val proxy = startSocks5Server(expectedUser = null, expectedPass = null)

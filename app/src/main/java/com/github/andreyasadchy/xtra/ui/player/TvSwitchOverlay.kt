@@ -191,6 +191,7 @@ object TvSwitchOverlay {
             activity.imageLoader.enqueue(
                 ImageRequest.Builder(activity).apply {
                     data(stream.channelImage)
+                    size(128, 128)
                     transformations(CircleCropTransformation())
                     crossfade(refs.image.drawable == null)
                     target(refs.image)

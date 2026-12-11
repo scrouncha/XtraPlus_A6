@@ -92,8 +92,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.github.andreyasadchy.xtra.ui.tv.tvCardHorizontalFade
 import com.github.andreyasadchy.xtra.ui.tv.tvHorizontalFade
-import com.github.andreyasadchy.xtra.ui.tv.tvTopFade
+import com.github.andreyasadchy.xtra.ui.tv.tvRowTopFade
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -104,6 +105,7 @@ import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.ui.tv.TvColors
 
+@androidx.compose.runtime.Stable
 class TvHomeActions(
     val openStream: (Stream, List<Stream>) -> Unit,
     /** OK held down on a stream card: its actions (channel, videos, category, follow). */
@@ -178,6 +180,7 @@ class TvHomeActions(
     val compactRail: Boolean get() = compactRailProvider()
 }
 
+@androidx.compose.runtime.Stable
 class TvHomeRow<T>(
     val title: String,
     val items: List<T>,
@@ -202,12 +205,14 @@ sealed class TvHomeSection(val key: String) {
 
 internal class HomeRowInfo(val rowIndex: Int, val key: String, val itemKeys: List<String>)
 
+@androidx.compose.runtime.Stable
 internal class HomeCardSignals(
     val isFavorite: (String?) -> Boolean = { false },
     val playbackBadge: (android.content.Context, String?) -> com.github.andreyasadchy.xtra.ui.tv.TvPlaybackState.Badge? = { _, _ -> null },
     val coStreamCount: (String?, String?) -> Int = { _, _ -> 0 },
     val isVerticalScrolling: () -> Boolean = { false },
     val cardZoom: () -> Boolean = { false },
+    val showStreamLanguage: Boolean = false,
 )
 
 internal val LocalHomeCardSignals = androidx.compose.runtime.staticCompositionLocalOf { HomeCardSignals() }
@@ -267,7 +272,12 @@ fun TvHomeScreen(
     }
     val playbackState = com.github.andreyasadchy.xtra.ui.tv.TvPlaybackState.state.collectAsState()
     val coStreamVersionState = com.github.andreyasadchy.xtra.ui.tv.TvCoStreamCache.version.collectAsState()
-    val cardSignals = remember(listState, actions) {
+    val signalsContext = androidx.compose.ui.platform.LocalContext.current
+    val resumeTickVal = actions.resumeTick()
+    val showStreamLanguage = remember(signalsContext, resumeTickVal) {
+        signalsContext.prefs().getBoolean(com.github.andreyasadchy.xtra.util.C.TV_SHOW_STREAM_LANGUAGE, false)
+    }
+    val cardSignals = remember(listState, actions, showStreamLanguage) {
         HomeCardSignals(
             isFavorite = { login -> !login.isNullOrBlank() && favoriteLoginsState.value.contains(login.lowercase()) },
             playbackBadge = { ctx, login ->
@@ -278,6 +288,7 @@ fun TvHomeScreen(
             },
             isVerticalScrolling = { listState.isScrollInProgress },
             cardZoom = { actions.cardZoom },
+            showStreamLanguage = showStreamLanguage,
         )
     }
     val hasHero = hero != null
@@ -601,8 +612,6 @@ fun TvHomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    // the rows that go under the bar of the top fade away
-                    .tvTopFade { listState.canScrollBackward }
                     .drawWithContent {
                         drawContent()
                         val progress = sweep.value
@@ -638,6 +647,7 @@ fun TvHomeScreen(
                     item(key = "hero", contentType = "hero") {
                         Box(
                             Modifier
+                                .tvRowTopFade(listState = listState, itemIndex = 0)
                                 .padding(start = startInset, end = endInset)
                                 .onFocusChanged {
                                     if (it.hasFocus) {
@@ -675,33 +685,37 @@ fun TvHomeScreen(
                     when (section) {
                         is TvHomeSection.Skeleton -> {
                             item(key = "${key}_skeleton", contentType = "skeleton") {
-                                SkeletonRow(
-                                    actions,
-                                    startInset = startInset,
-                                    firstCardModifier = if (listIndex == 0) {
-                                        Modifier
-                                            .focusRequester(ghostCard)
-                                            .onFocusChanged {
-                                                if (it.hasFocus) {
-                                                    if (!userMoved) onGhost = true
-                                                    focusedItemRef[0] = listIndex
-                                                    focusedRowKeyRef[0] = null
+                                Box(Modifier.tvRowTopFade(listState = listState, itemIndex = listIndex)) {
+                                    SkeletonRow(
+                                        actions,
+                                        startInset = startInset,
+                                        firstCardModifier = if (listIndex == 0) {
+                                            Modifier
+                                                .focusRequester(ghostCard)
+                                                .onFocusChanged {
+                                                    if (it.hasFocus) {
+                                                        if (!userMoved) onGhost = true
+                                                        focusedItemRef[0] = listIndex
+                                                        focusedRowKeyRef[0] = null
+                                                    }
                                                 }
-                                            }
-                                    } else null,
-                                )
+                                        } else null,
+                                    )
+                                }
                             }
                         }
                         is TvHomeSection.Streams -> {
                             item(key = key, contentType = "streams") {
                                 Box(
-                                    Modifier.onFocusChanged {
-                                        if (it.hasFocus) {
-                                            focusedItemRef[0] = listIndex
-                                            focusedRowKeyRef[0] = key
-                                            bringRow(listIndex)
+                                    Modifier
+                                        .tvRowTopFade(listState = listState, itemIndex = listIndex)
+                                        .onFocusChanged {
+                                            if (it.hasFocus) {
+                                                focusedItemRef[0] = listIndex
+                                                focusedRowKeyRef[0] = key
+                                                bringRow(listIndex)
+                                            }
                                         }
-                                    }
                                 ) {
                                     StreamRow(
                                         section.row, previewLogin, previewPlayer, actions, rowFirstCard,
@@ -729,13 +743,15 @@ fun TvHomeScreen(
                         is TvHomeSection.MultiStreams -> {
                             item(key = key, contentType = "multistreams") {
                                 Box(
-                                    Modifier.onFocusChanged {
-                                        if (it.hasFocus) {
-                                            focusedItemRef[0] = listIndex
-                                            focusedRowKeyRef[0] = key
-                                            bringRow(listIndex)
+                                    Modifier
+                                        .tvRowTopFade(listState = listState, itemIndex = listIndex)
+                                        .onFocusChanged {
+                                            if (it.hasFocus) {
+                                                focusedItemRef[0] = listIndex
+                                                focusedRowKeyRef[0] = key
+                                                bringRow(listIndex)
+                                            }
                                         }
-                                    }
                                 ) {
                                     MultiStreamRow(
                                         section.row, actions, rowFirstCard,
@@ -763,7 +779,9 @@ fun TvHomeScreen(
                         is TvHomeSection.Resume -> {
                             item(key = key, contentType = "resume") {
                                 Box(
-                                    Modifier.onFocusChanged {
+                                    Modifier
+                                        .tvRowTopFade(listState = listState, itemIndex = listIndex)
+                                        .onFocusChanged {
                                         if (it.hasFocus) {
                                             focusedItemRef[0] = listIndex
                                             focusedRowKeyRef[0] = key
@@ -797,7 +815,9 @@ fun TvHomeScreen(
                         is TvHomeSection.RecentChannels -> {
                             item(key = key, contentType = "recent_channels") {
                                 Box(
-                                    Modifier.onFocusChanged {
+                                    Modifier
+                                        .tvRowTopFade(listState = listState, itemIndex = listIndex)
+                                        .onFocusChanged {
                                         if (it.hasFocus) {
                                             focusedItemRef[0] = listIndex
                                             focusedRowKeyRef[0] = key
@@ -831,7 +851,9 @@ fun TvHomeScreen(
                         is TvHomeSection.Videos -> {
                             item(key = key, contentType = "videos") {
                                 Box(
-                                    Modifier.onFocusChanged {
+                                    Modifier
+                                        .tvRowTopFade(listState = listState, itemIndex = listIndex)
+                                        .onFocusChanged {
                                         if (it.hasFocus) {
                                             focusedItemRef[0] = listIndex
                                             focusedRowKeyRef[0] = key
@@ -865,7 +887,9 @@ fun TvHomeScreen(
                         is TvHomeSection.Clips -> {
                             item(key = key, contentType = "clips") {
                                 Box(
-                                    Modifier.onFocusChanged {
+                                    Modifier
+                                        .tvRowTopFade(listState = listState, itemIndex = listIndex)
+                                        .onFocusChanged {
                                         if (it.hasFocus) {
                                             focusedItemRef[0] = listIndex
                                             focusedRowKeyRef[0] = key
@@ -899,7 +923,9 @@ fun TvHomeScreen(
                         is TvHomeSection.Stats -> {
                             item(key = key, contentType = "stats") {
                                 Box(
-                                    Modifier.onFocusChanged {
+                                    Modifier
+                                        .tvRowTopFade(listState = listState, itemIndex = listIndex)
+                                        .onFocusChanged {
                                         if (it.hasFocus) {
                                             focusedItemRef[0] = listIndex
                                             focusedRowKeyRef[0] = key
@@ -946,7 +972,9 @@ fun TvHomeScreen(
                         is TvHomeSection.Games -> {
                             item(key = key, contentType = "games") {
                                 Box(
-                                    Modifier.onFocusChanged {
+                                    Modifier
+                                        .tvRowTopFade(listState = listState, itemIndex = listIndex)
+                                        .onFocusChanged {
                                         if (it.hasFocus) {
                                             focusedItemRef[0] = listIndex
                                             focusedRowKeyRef[0] = key
@@ -980,7 +1008,9 @@ fun TvHomeScreen(
                         is TvHomeSection.OfflineChannels -> {
                             item(key = key, contentType = "offline_channels") {
                                 Box(
-                                    Modifier.onFocusChanged {
+                                    Modifier
+                                        .tvRowTopFade(listState = listState, itemIndex = listIndex)
+                                        .onFocusChanged {
                                         if (it.hasFocus) {
                                             focusedItemRef[0] = listIndex
                                             focusedRowKeyRef[0] = key
@@ -1109,61 +1139,105 @@ private fun HeroBanner(
             .onFocusChanged { heroHasFocus = it.hasFocus }
     ) {
         val hasWallpaper = com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.isActiveReactive(context)
+        val player = previewPlayer()
+        val heroVideoActive = heroFocused && player != null && previewLogin() != null && previewLogin() == stream.channelLogin
+        val useDirectVideoFade = heroVideoActive && !hasWallpaper
+        val heroEdgeColor = remember(context) {
+            Color(
+                com.google.android.material.color.MaterialColors.getColor(
+                    context,
+                    com.google.android.material.R.attr.colorSurface,
+                    0xFF14131B.toInt(),
+                )
+            )
+        }
         // High-res backdrop on the right, alpha-feathered on all four edges so it melts into any ambient background
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxWidth(0.72f)
                 .fillMaxHeight()
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .graphicsLayer {
+                    compositingStrategy = if (useDirectVideoFade) {
+                        CompositingStrategy.Auto
+                    } else {
+                        CompositingStrategy.Offscreen
+                    }
+                }
                 .drawWithContent {
                     drawContent()
-                    drawRect(
-                        brush = if (hasWallpaper) {
-                            Brush.horizontalGradient(
-                                0.00f to Color.Transparent,
-                                0.14f to Color(0x4DFFFFFF),
-                                0.32f to Color(0xEEFFFFFF),
-                                0.78f to Color.White,
-                                0.91f to Color(0xDEFFFFFF),
-                                1.00f to Color.Transparent,
-                            )
-                        } else {
-                            Brush.horizontalGradient(
-                                0.00f to Color.Transparent,
-                                0.16f to Color(0x38FFFFFF),
-                                0.42f to Color(0xD0FFFFFF),
-                                0.68f to Color.White,
-                                0.88f to Color(0xCCFFFFFF),
-                                1.00f to Color.Transparent,
-                            )
-                        },
-                        blendMode = BlendMode.DstIn,
-                    )
-                    drawRect(
-                        brush = if (hasWallpaper) {
-                            Brush.verticalGradient(
-                                0.00f to Color.Transparent,
-                                0.08f to Color(0x66FFFFFF),
-                                0.20f to Color(0xEBFFFFFF),
-                                0.44f to Color.White,
-                                0.74f to Color(0xEBFFFFFF),
-                                0.90f to Color(0x52FFFFFF),
-                                1.00f to Color.Transparent,
-                            )
-                        } else {
-                            Brush.verticalGradient(
-                                0.00f to Color.Transparent,
-                                0.09f to Color(0x52FFFFFF),
-                                0.24f to Color(0xD9FFFFFF),
-                                0.44f to Color.White,
-                                0.66f to Color(0xD9FFFFFF),
-                                0.88f to Color(0x40FFFFFF),
-                                1.00f to Color.Transparent,
-                            )
-                        },
-                        blendMode = BlendMode.DstIn,
-                    )
+                    if (useDirectVideoFade) {
+                        // Direct SrcOver edge feathering on standard dark backgrounds: visually identical fade with
+                        // zero Offscreen FBO re-rasterization on every video frame (critical on Mali-450 / Mi Box).
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                0.00f to heroEdgeColor,
+                                0.16f to heroEdgeColor.copy(alpha = 0.78f),
+                                0.42f to heroEdgeColor.copy(alpha = 0.24f),
+                                0.68f to heroEdgeColor.copy(alpha = 0.08f),
+                                0.88f to heroEdgeColor.copy(alpha = 0.24f),
+                                1.00f to heroEdgeColor,
+                            ),
+                        )
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.00f to heroEdgeColor,
+                                0.09f to heroEdgeColor.copy(alpha = 0.68f),
+                                0.24f to heroEdgeColor.copy(alpha = 0.16f),
+                                0.44f to Color.Transparent,
+                                0.66f to heroEdgeColor.copy(alpha = 0.16f),
+                                0.88f to heroEdgeColor.copy(alpha = 0.75f),
+                                1.00f to heroEdgeColor,
+                            ),
+                        )
+                    } else {
+                        drawRect(
+                            brush = if (hasWallpaper) {
+                                Brush.horizontalGradient(
+                                    0.00f to Color.Transparent,
+                                    0.14f to Color(0x4DFFFFFF),
+                                    0.32f to Color(0xEEFFFFFF),
+                                    0.78f to Color.White,
+                                    0.91f to Color(0xDEFFFFFF),
+                                    1.00f to Color.Transparent,
+                                )
+                            } else {
+                                Brush.horizontalGradient(
+                                    0.00f to Color.Transparent,
+                                    0.16f to Color(0x38FFFFFF),
+                                    0.42f to Color(0xD0FFFFFF),
+                                    0.68f to Color.White,
+                                    0.88f to Color(0xCCFFFFFF),
+                                    1.00f to Color.Transparent,
+                                )
+                            },
+                            blendMode = BlendMode.DstIn,
+                        )
+                        drawRect(
+                            brush = if (hasWallpaper) {
+                                Brush.verticalGradient(
+                                    0.00f to Color.Transparent,
+                                    0.08f to Color(0x66FFFFFF),
+                                    0.20f to Color(0xEBFFFFFF),
+                                    0.44f to Color.White,
+                                    0.74f to Color(0xEBFFFFFF),
+                                    0.90f to Color(0x52FFFFFF),
+                                    1.00f to Color.Transparent,
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    0.00f to Color.Transparent,
+                                    0.09f to Color(0x52FFFFFF),
+                                    0.24f to Color(0xD9FFFFFF),
+                                    0.44f to Color.White,
+                                    0.66f to Color(0xD9FFFFFF),
+                                    0.88f to Color(0x40FFFFFF),
+                                    1.00f to Color.Transparent,
+                                )
+                            },
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
                 }
         ) {
             AsyncImage(
@@ -1173,8 +1247,7 @@ private fun HeroBanner(
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (hasWallpaper) 0.96f else 0.90f }
             )
             // the stream itself over its picture while the banner has the focus (no sound), cropped like the picture
-            val player = previewPlayer()
-            if (heroFocused && player != null && previewLogin() != null && previewLogin() == stream.channelLogin) {
+            if (heroVideoActive) {
                 Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
                     AndroidView(
                         factory = { context ->
@@ -1184,14 +1257,21 @@ private fun HeroBanner(
                                 importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
                             }
                         },
-                        update = { player.setVideoTextureView(it) },
-                        onRelease = { runCatching { player.clearVideoTextureView(it) } },
+                        update = {
+                            if (it.tag !== player) {
+                                it.tag = player
+                                player.setVideoTextureView(it)
+                            }
+                        },
+                        onRelease = {
+                            it.tag = null
+                            runCatching { player.clearVideoTextureView(it) }
+                        },
                         modifier = Modifier
                             .focusProperties { canFocus = false }
                             .wrapContentHeight(unbounded = true)
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
-                            .graphicsLayer { alpha = if (hasWallpaper) 1f else 0.90f }
                     )
                 }
             }
@@ -1794,6 +1874,7 @@ private fun StreamRow(
         RowTitle(row.title, row.icon, startPadding = startInset + 12.dp)
         // the cards fill the width of the screen, with a part of the next one in sight
         val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+        val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         val count = actions.cardsPerRow.coerceIn(2, 6)
         val cardWidth = (screenWidth - 24.dp - 16.dp * count) / (count + 0.25f)
         CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec) {
@@ -1801,17 +1882,11 @@ private fun StreamRow(
             state = state,
             modifier = Modifier
                 .fillMaxWidth()
-                .tvHorizontalFade(
-                    startWidth = 56.dp,
-                    endWidth = 56.dp,
-                    scrolledStart = { state.canScrollBackward },
-                    scrolledEnd = { state.canScrollForward },
-                )
                 .focusRestorer(),
             contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            itemsIndexed(row.items, key = { index, item -> item.channelId ?: index }) { index, stream ->
+            itemsIndexed(row.items, key = { index, item -> item.channelId ?: index }, contentType = { _, _ -> "stream" }) { index, stream ->
                 val itemKey = stream.channelLogin ?: "stream_$index"
                 StreamCard(
                     width = cardWidth,
@@ -1819,7 +1894,18 @@ private fun StreamRow(
                     previewLogin = previewLogin,
                     previewPlayer = previewPlayer,
                     actions = actions,
-                    modifier = Modifier.leftEdge(index, actions.openMenu).then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier).then(cardModifier(index, itemKey)),
+                    modifier = Modifier
+                        .tvCardHorizontalFade(
+                            listState = state,
+                            itemIndex = index,
+                            startWidth = 56.dp,
+                            endWidth = 56.dp,
+                            isRtl = isRtl,
+                            skipFade = { stream.channelLogin != null && previewLogin() == stream.channelLogin && previewPlayer() != null },
+                        )
+                        .leftEdge(index, actions.openMenu)
+                        .then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier)
+                        .then(cardModifier(index, itemKey)),
                     onClick = {
                         onCardSelected(index, itemKey)
                         actions.openStream(stream, row.items)
@@ -1831,10 +1917,22 @@ private fun StreamRow(
                 )
             }
             if (row.seeAllId != 0 || row.onSeeAll != null) {
-                item(key = "seeAll") {
+                item(key = "seeAll", contentType = "see_all") {
                     val seeAllIndex = row.items.size
                     val metaExtra = if (cardWidth < 230.dp) 58.dp else 66.dp
-                    SeeAllCard(width = 124.dp, height = cardWidth * (9f / 16f) + metaExtra, modifier = cardModifier(seeAllIndex, "seeAll")) {
+                    SeeAllCard(
+                        width = 124.dp,
+                        height = cardWidth * (9f / 16f) + metaExtra,
+                        modifier = Modifier
+                            .tvCardHorizontalFade(
+                                listState = state,
+                                itemIndex = seeAllIndex,
+                                startWidth = 56.dp,
+                                endWidth = 56.dp,
+                                isRtl = isRtl,
+                            )
+                            .then(cardModifier(seeAllIndex, "seeAll")),
+                    ) {
                         onCardSelected(seeAllIndex, "seeAll")
                         row.onSeeAll?.invoke() ?: actions.seeAll(row.seeAllId)
                     }
@@ -1877,7 +1975,7 @@ private fun MultiStreamRow(
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                itemsIndexed(row.items, key = { _, item -> item.group.id }) { index, item ->
+                itemsIndexed(row.items, key = { _, item -> item.group.id }, contentType = { _, _ -> "multistream" }) { index, item ->
                     val itemKey = item.group.id
                     MultiStreamCard(
                         width = cardWidth,
@@ -2152,7 +2250,7 @@ private fun GameRow(
             contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            itemsIndexed(row.items, key = { index, item -> item.id ?: index }) { index, game ->
+            itemsIndexed(row.items, key = { index, item -> item.id ?: index }, contentType = { _, _ -> "game" }) { index, game ->
                 val itemKey = game.id ?: game.name ?: "game_$index"
                 GameCard(
                     game = game,
@@ -2170,7 +2268,7 @@ private fun GameRow(
                 )
             }
             if (row.seeAllId != 0 || row.onSeeAll != null) {
-                item(key = "seeAll") {
+                item(key = "seeAll", contentType = "see_all") {
                     val seeAllIndex = row.items.size
                     SeeAllCard(width = 116.dp, height = 222.dp, modifier = cardModifier(seeAllIndex, "seeAll")) {
                         onCardSelected(seeAllIndex, "seeAll")
@@ -2225,7 +2323,7 @@ private fun OfflineChannelRow(
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                itemsIndexed(row.items, key = { index, item -> item.id ?: item.login ?: index }) { index, user ->
+                itemsIndexed(row.items, key = { index, item -> item.id ?: item.login ?: index }, contentType = { _, _ -> "offline_channel" }) { index, user ->
                     val itemKey = user.login ?: user.id ?: "offline_$index"
                     OfflineChannelCard(
                         user = user,
@@ -2369,7 +2467,7 @@ private fun RecentChannelRow(
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                itemsIndexed(row.items, key = { _, item -> item.login.lowercase() }) { index, item ->
+                itemsIndexed(row.items, key = { _, item -> item.login.lowercase() }, contentType = { _, _ -> "recent_channel" }) { index, item ->
                     val itemKey = item.login.lowercase()
                     RecentChannelCard(
                         item = item,

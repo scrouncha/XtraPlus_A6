@@ -147,7 +147,9 @@ object StreamProxyHelper {
 
         when (parsed.protocol) {
             ProxyProtocol.HTTP, ProxyProtocol.HTTPS -> {
-                val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(parsed.host, port))
+                // Keep proxy address unresolved so OkHttp performs DNS resolution on its IO thread,
+                // preventing NetworkOnMainThreadException when players build their client on the main thread.
+                val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(parsed.host, port))
                 applyProxyOrSelector(builder, proxy, hostFilterRegex)
                 if (parsed.protocol == ProxyProtocol.HTTPS) {
                     builder.socketFactory(HttpsProxySocketFactory(parsed.host, port))
@@ -165,7 +167,7 @@ object StreamProxyHelper {
                 if (!user.isNullOrBlank() && !password.isNullOrBlank()) {
                     SocksProxyAuthenticator.register(parsed.host, port, user, password)
                 }
-                val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(parsed.host, port))
+                val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(parsed.host, port))
                 applyProxyOrSelector(builder, proxy, hostFilterRegex)
             }
             ProxyProtocol.SOCKS4 -> {
@@ -208,15 +210,13 @@ object StreamProxyHelper {
     private object SocksProxyAuthenticator : Authenticator() {
         private val installed = AtomicBoolean(false)
         private val credentials = ConcurrentHashMap<String, PasswordAuthentication>()
+        private val registeredHosts = ConcurrentHashMap<String, Pair<String, Int>>()
 
         fun register(host: String, port: Int, user: String, password: String) {
             val auth = PasswordAuthentication(user, password.toCharArray())
-            credentials["${host.lowercase()}:$port"] = auth
-            runCatching {
-                InetAddress.getByName(host).hostAddress?.let { ip ->
-                    credentials["${ip.lowercase()}:$port"] = auth
-                }
-            }
+            val key = "${host.lowercase()}:$port"
+            credentials[key] = auth
+            registeredHosts[key] = host to port
             if (installed.compareAndSet(false, true)) {
                 setDefault(this)
             }
@@ -231,6 +231,18 @@ object StreamProxyHelper {
             val siteIp = requestingSite?.hostAddress?.lowercase()
             if (siteIp != null) {
                 credentials["$siteIp:$port"]?.let { return it }
+                // Lazily resolve registered hostnames on the IO thread when Java authenticates by IP.
+                for ((key, hostAndPort) in registeredHosts) {
+                    if (hostAndPort.second != port) continue
+                    val auth = credentials[key] ?: continue
+                    val resolvedIp = runCatching {
+                        InetAddress.getByName(hostAndPort.first).hostAddress?.lowercase()
+                    }.getOrNull()
+                    if (resolvedIp != null) {
+                        credentials["$resolvedIp:$port"] = auth
+                        if (resolvedIp == siteIp) return auth
+                    }
+                }
             }
             return null
         }
@@ -284,8 +296,9 @@ object StreamProxyHelper {
             override fun connect(endpoint: SocketAddress, timeout: Int) {
                 val inet = endpoint as? InetSocketAddress
                 if (inet != null && isProxyTarget(inet.hostString, inet.port)) {
+                    val target = if (inet.isUnresolved) InetSocketAddress(inet.hostString, inet.port) else inet
                     val raw = Socket()
-                    raw.connect(inet, timeout)
+                    raw.connect(target, timeout)
                     val tls = sslFactory.createSocket(raw, proxyHost, proxyPort, true) as javax.net.ssl.SSLSocket
                     tls.startHandshake()
                     delegate = tls

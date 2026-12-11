@@ -354,14 +354,29 @@ class TvPip(private val activity: MainActivity, private val container: ViewGroup
         }
         slot.view = frame
 
+        val prefs = context.prefs()
+        val pipPlaybackMs = (prefs.getString(C.PLAYER_BUFFER_PLAYBACK, "1000")?.trim()?.toIntOrNull() ?: 1_000)
+            .coerceIn(500, 2_500)
+        val pipRebufferMs = (prefs.getString(C.PLAYER_BUFFER_REBUFFER, "2000")?.trim()?.toIntOrNull() ?: 2_000)
+            .coerceIn(1_000, 3_000)
+        val pipMinBufferMs = (prefs.getString(C.PLAYER_BUFFER_MIN, "5000")?.trim()?.toIntOrNull() ?: 5_000)
+            .coerceIn(maxOf(pipPlaybackMs, pipRebufferMs), 8_000)
+        val pipMaxBufferMs = (prefs.getString(C.PLAYER_BUFFER_MAX, "12000")?.trim()?.toIntOrNull() ?: 12_000)
+            .coerceIn(maxOf(pipMinBufferMs, 6_000), 15_000)
         val pipLoadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(5_000, 12_000, 1_000, 2_000)
+            .setBufferDurationsMs(pipMinBufferMs, pipMaxBufferMs, pipPlaybackMs, pipRebufferMs)
             .setBackBuffer(0, false)
             .build()
         val renderersFactory = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
         val texture = frame.findViewById<TextureView>(R.id.tvPipTexture)
         slot.player = ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(pipLoadControl)
+            .setLivePlaybackSpeedControl(
+                ExoPlayerService.createAuxiliaryLivePlaybackSpeedControl(
+                    context = context,
+                    isExperimentalVod = { slot.experimentalVodActive },
+                )
+            )
             .setHandleAudioBecomingNoisy(false)
             .setVideoChangeFrameRateStrategy(androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
             .build().apply {
@@ -418,9 +433,11 @@ class TvPip(private val activity: MainActivity, private val container: ViewGroup
                                 it.contains("X-TV-TWITCH-AD", true) ||
                                 it.contains("twitch-stitched-ad", true) ||
                                 it.contains("COMMERCIAL-BREAK", true)
-                        }
+                        } || playlist.segments.lastOrNull()?.url?.contains("/stitched/", true) == true
                         val now = System.currentTimeMillis()
-                        if (ads && now - lastSwitch > 4_500L && TvExperimentalAdblock.isSwapAdblockEnabled(activity)) {
+                        if (ads && now - lastSwitch > 4_500L &&
+                            (TvExperimentalAdblock.isSwapAdblockEnabled(activity) || TvExperimentalAdblock.isAnyProxyEnabled(activity))
+                        ) {
                             lastSwitch = now
                             slot.stream?.channelLogin?.let { load(slot, it) }
                         }
@@ -570,6 +587,7 @@ class TvPip(private val activity: MainActivity, private val container: ViewGroup
                                 vod.masterUri,
                                 slidingWindowOnly = true,
                                 createdAtMs = vod.createdAtMs,
+                                allowCustomLiveSpeed = true,
                             )
                         )
                         activePlayer.prepare()
@@ -587,7 +605,13 @@ class TvPip(private val activity: MainActivity, private val container: ViewGroup
             val activePlayer = slot.player
             if (url != null && activePlayer != null && !slot.suspendedByMain && slot.stream?.channelLogin == login) {
                 slot.experimentalVodActive = false
-                activePlayer.setMediaItem(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
+                activePlayer.setMediaItem(
+                    MediaItem.Builder()
+                        .setUri(url)
+                        .setMimeType(MimeTypes.APPLICATION_M3U8)
+                        .setLiveConfiguration(ExoPlayerService.buildLiveConfiguration(activity, swapPlusActiveOverride = false))
+                        .build()
+                )
                 activePlayer.prepare()
                 activePlayer.playWhenReady = true
             } else if (url == null && !slot.suspendedByMain && slot.stream?.channelLogin == login) {
@@ -625,6 +649,7 @@ class TvPip(private val activity: MainActivity, private val container: ViewGroup
                                 vod.masterUri,
                                 slidingWindowOnly = true,
                                 createdAtMs = vod.createdAtMs,
+                                allowCustomLiveSpeed = true,
                             )
                         )
                         activePlayer.prepare()

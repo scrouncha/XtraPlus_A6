@@ -70,6 +70,15 @@
                 app:tint="?attr/colorControlNormal" />
         </LinearLayout>
 
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/emoteSuggestionBar"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:clipToPadding="false"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/messageView"
             android:layout_width="match_parent"

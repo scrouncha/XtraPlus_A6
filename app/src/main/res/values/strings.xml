@@ -12,6 +12,7 @@
     <string name="lang_gl" translatable="false">Galego</string>
     <string name="lang_in" translatable="false">Indonesia</string>
     <string name="lang_it" translatable="false">Italiano</string>
+    <string name="lang_pl" translatable="false">Polski</string>
     <string name="lang_pt_br" translatable="false">Português - Brasil</string>
     <string name="lang_tr" translatable="false">Türkçe</string>
     <string name="lang_ru" translatable="false">Русский</string>
@@ -472,6 +473,12 @@
     <string name="already_at_live_edge">Already as close to live as possible</string>
     <string name="sync_to_live_ad_unavailable">Sync to live unavailable during an ad</string>
     <string name="audio_compressor">Audio compressor</string>
+    <string name="player_cast">Cast</string>
+    <string name="player_cast_summary">Send streams and clips to a Chromecast or a TV with Google Cast. The button appears when a device is found on the network. Ads are not blocked on the TV.</string>
+    <string name="player_cast_permission">Allow access to devices on the local network to find Chromecast</string>
+    <string name="player_cast_casting_to">Casting to %1$s</string>
+    <string name="player_cast_casting">Casting</string>
+    <string name="player_cast_failed">Could not send the video to the device</string>
     <string name="subtitles">Subtitles</string>
     <string name="chat_input_toggle">Chat input toggle</string>
     <string name="chat_toggle">Chat toggle</string>
@@ -487,9 +494,9 @@
     <string name="buffer_for_playback_summary">Buffer needed to start playback in milliseconds</string>
     <string name="rebuffer_summary">Buffer needed to resume playback after running out of buffer in milliseconds</string>
     <string name="live_min_speed">Live minimum speed</string>
-    <string name="live_min_speed_summary">Minimum playback speed for streams as float</string>
+    <string name="live_min_speed_summary">Minimum live playback speed as float (e.g. 0.97). Empty = fixed 1.0x speed, no automatic catch-up.</string>
     <string name="live_max_speed">Live maximum speed</string>
-    <string name="live_max_speed_summary">Maximum playback speed for streams as float</string>
+    <string name="live_max_speed_summary">Maximum live playback speed as float (e.g. 1.03). Empty = fixed 1.0x speed, no automatic catch-up.</string>
     <string name="live_target_offset_summary">Offset from the live edge in milliseconds</string>
     <string name="hide_stream_previews">Hide stream previews</string>
     <string name="player_settings">Player</string>
@@ -1188,8 +1195,8 @@
     <string name="tv_adblock_exp_fallback_swap">Swap mode</string>
     <string name="tv_adblock_exp_new_stream_title">New stream</string>
     <string name="tv_adblock_exp_temp_swap">Temporary Swap</string>
-    <string name="tv_home_followed_show_all">Show all live followed channels</string>
-    <string name="tv_home_followed_show_all_summary">Load all live followed channels progressively in the row without a See all card</string>
+    <string name="tv_home_followed_show_all">Load more streams in all rows</string>
+    <string name="tv_home_followed_show_all_summary">Progressively load more live streams as you scroll in every row (Followed, Popular, languages, and categories) without a See all card</string>
     <string name="tv_home_row_offline_channels">Offline followed channels</string>
     <string name="tv_hide_menu_stats">Hide Statistics in side menu</string>
     <string name="tv_hide_menu_stats_summary">Removes the Statistics entry from the navigation bar</string>
@@ -1587,4 +1594,71 @@
     <string name="tv_chat_scroll_hint_paused">Chat paused · ▲▼ Scroll · OK Latest · Back Exit</string>
     <string name="tv_chat_scroll_hint_live">Live chat · ▲▼ Scroll · Back Exit</string>
     <string name="use_gql_recent_messages">Load recent messages from Twitch when logged in</string>
+    <string name="tv_code_login_required_banner">Sign in with a TV code (twitch.tv/activate) as well to enable auto-claim for Channel Points &amp; Drops, rewards, polls, and predictions.</string>
+    <string name="tv_code_login_required_toast">This action requires TV code login (twitch.tv/activate).</string>
+    <string name="tv_chat_scroll_hint_reply">Chat paused · ▲▼ Select · OK Reply · Back Exit</string>
+    <string name="tv_chat_reply_login_required">Sign in to Twitch to reply in chat</string>
+    <string name="tv_buffer_warning_title">Advanced settings</string>
+    <string name="tv_buffer_warning_summary">Only the Default, Low latency, and Stability presets are recommended. Custom mode is at your own risk (may cause buffering or playback cuts) and is not supported.</string>
+    <string name="tv_buffer_preset">Buffer preset</string>
+    <string name="tv_buffer_preset_default">Default (Recommended)</string>
+    <string name="tv_buffer_preset_low_latency">Low latency (Auto catch-up)</string>
+    <string name="tv_buffer_preset_stability">Stability (Unstable network)</string>
+    <string name="tv_buffer_preset_custom">Custom (Advanced)</string>
+    <string name="tv_buffer_locked_hint">Switch Buffer preset to Custom to edit these values manually</string>
+    <string name="tv_buffer_reset_default">Reset to default values</string>
+    <string name="tv_buffer_reset_default_summary">Restore the recommended Default buffer and live latency values</string>
+    <string name="tv_buffer_reset_done">Buffer settings reset to default</string>
+    <string name="player_free_zoom">Free pinch zoom</string>
+    <string name="player_free_zoom_summary">Pinch with two fingers to zoom up to 4× and drag with one finger to pan (double-tap to reset)</string>
+    <string name="about_contributors">Contributors</string>
+    <string name="about_contributors_summary">Community members who contributed to XtraPlus</string>
+    <string name="contributor_foxwoosh_desc">Chromecast / Google Cast support (mobile)</string>
+    <string name="contributor_servisco2_desc">Polish translation</string>
+    <string name="contributor_kvart714_desc">Configurable D-pad OK shortcut in TV player</string>
+    <string name="chat_alternating_rows">Alternating row backgrounds</string>
+    <string name="chat_alternating_rows_summary">Subtly shade every second chat message for easier reading</string>
+    <string name="chat_message_dividers">Message dividers</string>
+    <string name="chat_message_dividers_summary">Show a thin separator line between chat messages (can be combined with alternating rows)</string>
+    <string name="chat_message_spacing">Message spacing</string>
+    <string name="chat_message_spacing_compact">Compact (default)</string>
+    <string name="chat_message_spacing_normal">Normal</string>
+    <string name="chat_message_spacing_comfortable">Comfortable</string>
+    <string name="chat_text_shadow">Chat text shadow</string>
+    <string name="chat_text_shadow_summary">Add a light drop shadow to chat text for readability over bright video</string>
+    <string name="chat_emote_suggestion_bar">Emote suggestion bar</string>
+    <string name="chat_emote_suggestion_bar_summary">Show matching channel and global emotes above the input box as you type (without needing \':\')</string>
+    <string name="player_mirror">Mirror video</string>
+    <string name="player_mirror_summary">Flip the video horizontally (left/right) for mirrored streamer cameras</string>
+    <string name="login_webview_crashed">The login web page could not stay open on this device. Switching to activation code login.</string>
+    <string name="player_default_vod_quality">Default VOD quality</string>
+    <string name="player_vod_quality_same_as_live">Same as live</string>
+    <string name="tv_preview_quality">Preview quality</string>
+    <string name="tv_preview_quality_360">360p (Standard)</string>
+    <string name="tv_preview_quality_160">160p (Lightweight)</string>
+    <string name="tv_multistream_compat_decoder">Decoder compatibility mode</string>
+    <string name="tv_multistream_compat_decoder_short">Compat</string>
+    <string name="tv_multistream_compat_decoder_summary">Fixes frozen multi-stream video on some Android TV boxes (forces H.264 and software decode on secondary streams, capped at 480p30/360p30)</string>
+    <string name="tv_multistream_compat_decoder_off">Off (Standard)</string>
+    <string name="tv_multistream_compat_decoder_on">On (Compatibility)</string>
+    <string name="login_webview_retrying_light">WebView crashed — retrying in lightweight compatibility mode…</string>
+    <string name="player_portrait_fullscreen">Vertical fullscreen</string>
+    <string name="player_portrait_auto_vertical">Auto fullscreen for vertical streams</string>
+    <string name="player_portrait_auto_vertical_summary">Automatically fill the screen in portrait mode with overlaid chat when watching a vertical (9:16) stream</string>
+    <string name="tv_prediction_must_accept_tos">Twitch requires accepting Predictions Terms once on twitch.tv before wagering channel points</string>
+    <string name="player_portrait_fullscreen_summary">Show a button in portrait mode to switch to fullscreen vertical video with overlaid chat</string>
+    <string name="tv_recover_vods">Recover VODs</string>
+    <string name="tv_recover_vods_title">Recover unlisted VODs</string>
+    <string name="tv_recover_vods_loading">Fetching recent streams…</string>
+    <string name="tv_recover_vods_searching">Searching Twitch servers…</string>
+    <string name="tv_recover_vods_empty">No unlisted or hidden VODs were found for this channel.</string>
+    <string name="tv_recover_vods_not_found">This VOD is no longer available on Twitch servers.</string>
+    <string name="tv_recover_vods_error">Could not reach the VOD recovery service. Please try again later.</string>
+    <string name="tv_live_speed_empty_summary">1.0x (fixed — no auto catch-up)</string>
+    <string name="tv_stats_on">Stats · ON</string>
+    <string name="tv_stats_off">Stats · OFF</string>
+    <string name="tv_stats_mobile_move_hint">Drag stats to move · Tap here to save</string>
+    <string name="tv_chat_predictions_in_chat">Predictions (in chat)</string>
+    <string name="tv_prediction_hide_banner">Hide banner</string>
+    <string name="tv_prediction_banner_hidden">Prediction banner hidden</string>
 </resources>

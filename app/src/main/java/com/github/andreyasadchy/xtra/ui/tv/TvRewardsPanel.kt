@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.tv
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -238,6 +239,26 @@ object TvRewardsPanel {
                     return m
                 }
 
+                val webLoginOnly = remember { TwitchApiHelper.isWebLoginOnly(context) }
+                if (webLoginOnly) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(TvColors.accent.copy(alpha = 0.14f))
+                            .border(1.dp, TvColors.accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            text = context.getString(R.string.tv_code_login_required_banner),
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            color = ComposeColor.White.copy(alpha = 0.92f),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+
                 if (!channelLogin.isNullOrBlank()) {
                     val pointsTitle = currentStore?.pointsName?.takeIf { it.isNotBlank() }
                         ?: context.getString(R.string.tv_points_default_name)
@@ -272,14 +293,24 @@ object TvRewardsPanel {
                             busy = true
                             scope.launch {
                                 val headers = TwitchApiHelper.getGQLAccountHeaders(context)
-                                runCatching {
+                                val res = runCatching {
                                     repo.loadClaimPoints(networkLibrary, headers, resolvedChannelId, claimId)
+                                }.getOrNull()
+                                val errMsg = res?.errors?.firstOrNull()?.message
+                                if (!errMsg.isNullOrBlank()) {
+                                    val toastText = if (TwitchApiHelper.isTvCodeLoginError(context, errMsg)) {
+                                        context.getString(R.string.tv_code_login_required_toast)
+                                    } else {
+                                        errMsg
+                                    }
+                                    TvToast.makeText(context, toastText, Toast.LENGTH_LONG).show()
+                                } else {
+                                    TvToast.makeText(
+                                        context,
+                                        context.getString(R.string.tv_points_bonus_claimed),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
-                                TvToast.makeText(
-                                    context,
-                                    context.getString(R.string.tv_points_bonus_claimed),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
                                 busy = false
                                 refreshTick++
                             }
@@ -345,14 +376,15 @@ object TvRewardsPanel {
                                                             prompt = reward.prompt,
                                                             textInput = trimmed,
                                                         )
+                                                        val isCodeErr = !res.success && TwitchApiHelper.isTvCodeLoginError(context, res.errorCode)
                                                         TvToast.makeText(
                                                             context,
-                                                            if (res.success) {
-                                                                context.getString(R.string.tv_points_redeemed_ok, reward.title)
-                                                            } else {
-                                                                context.getString(R.string.tv_points_redeem_failed, res.errorCode ?: "ERROR")
+                                                            when {
+                                                                res.success -> context.getString(R.string.tv_points_redeemed_ok, reward.title)
+                                                                isCodeErr -> context.getString(R.string.tv_code_login_required_toast)
+                                                                else -> context.getString(R.string.tv_points_redeem_failed, res.errorCode ?: "ERROR")
                                                             },
-                                                            Toast.LENGTH_SHORT,
+                                                            if (isCodeErr) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
                                                         ).show()
                                                         busy = false
                                                         refreshTick++
@@ -386,14 +418,15 @@ object TvRewardsPanel {
                                                             prompt = reward.prompt,
                                                             textInput = null,
                                                         )
+                                                        val isCodeErr = !res.success && TwitchApiHelper.isTvCodeLoginError(context, res.errorCode)
                                                         TvToast.makeText(
                                                             context,
-                                                            if (res.success) {
-                                                                context.getString(R.string.tv_points_redeemed_ok, reward.title)
-                                                            } else {
-                                                                context.getString(R.string.tv_points_redeem_failed, res.errorCode ?: "ERROR")
+                                                            when {
+                                                                res.success -> context.getString(R.string.tv_points_redeemed_ok, reward.title)
+                                                                isCodeErr -> context.getString(R.string.tv_code_login_required_toast)
+                                                                else -> context.getString(R.string.tv_points_redeem_failed, res.errorCode ?: "ERROR")
                                                             },
-                                                            Toast.LENGTH_SHORT,
+                                                            if (isCodeErr) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
                                                         ).show()
                                                         busy = false
                                                         refreshTick++
@@ -499,6 +532,12 @@ object TvRewardsPanel {
                                     context,
                                     context.getString(R.string.tv_points_redeemed_ok, drop.dropName),
                                     Toast.LENGTH_SHORT,
+                                ).show()
+                            } else if (TwitchApiHelper.isWebLoginOnly(context)) {
+                                TvToast.makeText(
+                                    context,
+                                    R.string.tv_code_login_required_toast,
+                                    Toast.LENGTH_LONG,
                                 ).show()
                             }
                             busy = false

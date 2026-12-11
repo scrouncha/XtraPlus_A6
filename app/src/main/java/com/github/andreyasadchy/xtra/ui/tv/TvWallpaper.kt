@@ -217,16 +217,30 @@ object TvWallpaper {
     @Volatile
     private var cacheGeneration: Long = 1L
 
-    internal val rawCustomCache = object : LruCache<String, Bitmap>(3) {
+    internal val rawCustomCache = object : LruCache<String, Bitmap>(2) {
         override fun sizeOf(key: String, value: Bitmap): Int = 1
     }
 
-    private val renderedCache = object : LruCache<String, Bitmap>(8) {
+    private val renderedCache = object : LruCache<String, Bitmap>(2) {
         override fun sizeOf(key: String, value: Bitmap): Int = 1
     }
 
     private val previewThumbCache = object : LruCache<String, Bitmap>(28) {
         override fun sizeOf(key: String, value: Bitmap): Int = 1
+    }
+
+    /** Releases wallpaper picker preview thumbnails once the side panel closes (never recycles active bitmaps). */
+    fun clearPreviewThumbCache() {
+        previewThumbCache.evictAll()
+    }
+
+    /** Evicts cached wallpaper bitmaps on Android memory pressure (GC-safe: never calls Bitmap.recycle()). */
+    fun trimMemory(aggressive: Boolean = false) {
+        previewThumbCache.evictAll()
+        rawCustomCache.evictAll()
+        if (aggressive) {
+            renderedCache.evictAll()
+        }
     }
 
     fun wallpapersDir(context: Context): File =

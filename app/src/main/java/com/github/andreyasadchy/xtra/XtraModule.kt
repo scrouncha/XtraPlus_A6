@@ -83,6 +83,10 @@ class XtraModule(application: Application) {
 
     val okHttpClient = lazy {
         OkHttpClient.Builder().apply {
+            dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 16
+            })
             if (BuildConfig.DEBUG) {
                 addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BODY })
             }

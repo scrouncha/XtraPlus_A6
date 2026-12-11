@@ -592,7 +592,7 @@ object TvBlacklist {
                                         val avatar = ch.avatarUrl?.let { TwitchApiHelper.getProfileImage(it) ?: it }
                                         if (!avatar.isNullOrBlank()) {
                                             AsyncImage(
-                                                model = avatar,
+                                                model = com.github.andreyasadchy.xtra.ui.tv.home.rememberSizedImageRequest(avatar, 128, 128),
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
@@ -678,7 +678,7 @@ object TvBlacklist {
                                         val art = cat.boxArtUrl?.let { TwitchApiHelper.getGameBoxArt(it) ?: it }
                                         if (!art.isNullOrBlank()) {
                                             AsyncImage(
-                                                model = art,
+                                                model = com.github.andreyasadchy.xtra.ui.tv.home.rememberSizedImageRequest(art, 120, 160),
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier

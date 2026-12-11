@@ -24,6 +24,17 @@
             app:iconSpaceReserved="false"
             app:singleLineTitle="false" />
 
+        <ListPreference
+            android:defaultValue="360"
+            android:dependency="ui_tv_preview"
+            android:entries="@array/tvPreviewQualityEntries"
+            android:entryValues="@array/tvPreviewQualityValues"
+            android:key="tv_preview_quality"
+            android:summary="%s"
+            android:title="@string/tv_preview_quality"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+
         <SwitchPreferenceCompat
             android:defaultValue="false"
             android:dependency="ui_tv_preview"

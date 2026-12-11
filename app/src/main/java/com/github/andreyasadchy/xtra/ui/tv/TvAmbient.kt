@@ -297,6 +297,8 @@ object TvAmbient {
         if (allCached) return
         val app = context.applicationContext
         loadJob = scope.launch {
+            // Wait briefly before decoding so rapid D-pad scrolling cancels skipped cards without wasting CPU/RAM
+            kotlinx.coroutines.delay(150L)
             for (url in list) {
                 val cached = colorCache.get(url)
                 val color = if (cached != null) cached else {
@@ -319,7 +321,7 @@ object TvAmbient {
                     extracted
                 }
                 if (color != null && color != NO_COLOR) {
-                    publishDynamic(context, color)
+                    publishDynamic(context, color, delayMs = 70L)
                     return@launch
                 }
             }
@@ -356,7 +358,7 @@ object TvAmbient {
      * The new color, for the glow of the background and the accent of the app at once. After a short stop only: moving
      * fast over a row of cards does not make the whole screen flash from one color to the next.
      */
-    private fun publishDynamic(context: Context, color: Int) {
+    private fun publishDynamic(context: Context, color: Int, delayMs: Long = 220L) {
         val app = context.applicationContext
         handler.post {
             pendingPublish?.let { handler.removeCallbacks(it) }
@@ -372,7 +374,7 @@ object TvAmbient {
                 }
             }
             pendingPublish = publish
-            handler.postDelayed(publish, 220L)
+            handler.postDelayed(publish, delayMs)
         }
     }
 

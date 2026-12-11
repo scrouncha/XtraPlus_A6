@@ -898,3 +898,251 @@ fun Modifier.tvHorizontalFade(
             )
         }
     }
+
+/** Local-coordinate alpha gradient slice `[localStart .. localEnd]` for fading an edge-peeking list item. */
+internal data class EdgeFadeSlice(
+    val localStart: Float,
+    val localEnd: Float,
+    val alphaAtStart: Float,
+    val alphaAtEnd: Float,
+)
+
+private fun findVisibleListItem(
+    layoutInfo: androidx.compose.foundation.lazy.LazyListLayoutInfo,
+    itemIndex: Int,
+): androidx.compose.foundation.lazy.LazyListItemInfo? {
+    val items = layoutInfo.visibleItemsInfo
+    for (i in items.indices) {
+        val info = items[i]
+        if (info.index == itemIndex) return info
+    }
+    return null
+}
+
+/**
+ * Computes the local-Y vertical fade slice for a `LazyColumn` row peeking into `[0 .. fadePx]` at the top edge.
+ * Returns `null` whenever the row does not intersect the top fade band (so it keeps `CompositingStrategy.Auto`
+ * with zero offscreen FBO overhead).
+ */
+internal fun computeTopEdgeFadeSlice(
+    canScrollBackward: Boolean,
+    itemVisualTop: Float,
+    itemHeight: Float,
+    fadePx: Float,
+    skipFade: Boolean = false,
+): EdgeFadeSlice? {
+    if (skipFade || !canScrollBackward || fadePx <= 0f || itemHeight <= 0f) return null
+    val itemVisualBottom = itemVisualTop + itemHeight
+    if (itemVisualTop >= fadePx || itemVisualBottom <= 0f) return null
+    val localStart = (-itemVisualTop).coerceIn(0f, itemHeight)
+    val localEnd = (fadePx - itemVisualTop).coerceIn(0f, itemHeight)
+    if (localEnd <= localStart) return null
+    return EdgeFadeSlice(
+        localStart = localStart,
+        localEnd = localEnd,
+        alphaAtStart = ((itemVisualTop + localStart) / fadePx).coerceIn(0f, 1f),
+        alphaAtEnd = ((itemVisualTop + localEnd) / fadePx).coerceIn(0f, 1f),
+    )
+}
+
+/**
+ * Computes local-X fade slices `(leftSlice, rightSlice)` for a `LazyRow` item peeking into the start/end fade bands.
+ * Returns `(null, null)` for any item fully inside the center area (including the focused video preview card),
+ * eliminating full-row offscreen FBO redraws on every video frame while keeping the exact same edge fade visuals.
+ */
+internal fun computeHorizontalEdgeFadeSlices(
+    canScrollBackward: Boolean,
+    canScrollForward: Boolean,
+    itemVisualStart: Float,
+    itemWidth: Float,
+    viewportWidth: Float,
+    startFadePx: Float,
+    endFadePx: Float,
+    isRtl: Boolean = false,
+    skipFade: Boolean = false,
+): Pair<EdgeFadeSlice?, EdgeFadeSlice?> {
+    if (skipFade || itemWidth <= 0f || viewportWidth <= 0f) return null to null
+    val effStart = startFadePx.coerceAtMost(viewportWidth * 0.35f).coerceAtLeast(0f)
+    val effEnd = endFadePx.coerceAtMost(viewportWidth * 0.35f).coerceAtLeast(0f)
+
+    val itemLeftVp: Float
+    val itemRightVp: Float
+    val leftFadeActive: Boolean
+    val rightFadeActive: Boolean
+    val leftFadeWidth: Float
+    val rightFadeWidth: Float
+    if (!isRtl) {
+        itemLeftVp = itemVisualStart
+        itemRightVp = itemVisualStart + itemWidth
+        leftFadeActive = canScrollBackward
+        rightFadeActive = canScrollForward
+        leftFadeWidth = effStart
+        rightFadeWidth = effEnd
+    } else {
+        itemRightVp = viewportWidth - itemVisualStart
+        itemLeftVp = itemRightVp - itemWidth
+        leftFadeActive = canScrollForward
+        rightFadeActive = canScrollBackward
+        leftFadeWidth = effEnd
+        rightFadeWidth = effStart
+    }
+
+    val leftSlice = if (leftFadeActive && leftFadeWidth > 0f && itemLeftVp < leftFadeWidth && itemRightVp > 0f) {
+        val localStart = (-itemLeftVp).coerceIn(0f, itemWidth)
+        val localEnd = (leftFadeWidth - itemLeftVp).coerceIn(0f, itemWidth)
+        if (localEnd > localStart) {
+            EdgeFadeSlice(
+                localStart = localStart,
+                localEnd = localEnd,
+                alphaAtStart = ((itemLeftVp + localStart) / leftFadeWidth).coerceIn(0f, 1f),
+                alphaAtEnd = ((itemLeftVp + localEnd) / leftFadeWidth).coerceIn(0f, 1f),
+            )
+        } else null
+    } else null
+
+    val rightFadeStartVp = viewportWidth - rightFadeWidth
+    val rightSlice = if (rightFadeActive && rightFadeWidth > 0f && itemRightVp > rightFadeStartVp && itemLeftVp < viewportWidth) {
+        val localStart = (rightFadeStartVp - itemLeftVp).coerceIn(0f, itemWidth)
+        val localEnd = (viewportWidth - itemLeftVp).coerceIn(0f, itemWidth)
+        if (localEnd > localStart) {
+            EdgeFadeSlice(
+                localStart = localStart,
+                localEnd = localEnd,
+                alphaAtStart = ((viewportWidth - (itemLeftVp + localStart)) / rightFadeWidth).coerceIn(0f, 1f),
+                alphaAtEnd = ((viewportWidth - (itemLeftVp + localEnd)) / rightFadeWidth).coerceIn(0f, 1f),
+            )
+        } else null
+    } else null
+
+    return leftSlice to rightSlice
+}
+
+/**
+ * Per-row top edge fade for a `LazyColumn`: applies `CompositingStrategy.Offscreen` + `BlendMode.DstIn` strictly
+ * to static row(s) intersecting the top [height] strip, leaving focused video preview rows below with zero offscreen FBO.
+ */
+fun Modifier.tvRowTopFade(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    itemIndex: Int,
+    height: Dp = 36.dp,
+    skipFade: () -> Boolean = { false },
+): Modifier = this
+    .graphicsLayer {
+        val info = findVisibleListItem(listState.layoutInfo, itemIndex)
+        val slice = if (info != null) {
+            val layoutInfo = listState.layoutInfo
+            computeTopEdgeFadeSlice(
+                canScrollBackward = listState.canScrollBackward,
+                itemVisualTop = (info.offset - layoutInfo.viewportStartOffset).toFloat(),
+                itemHeight = if (size.height > 0f) size.height else info.size.toFloat(),
+                fadePx = height.toPx(),
+                skipFade = skipFade(),
+            )
+        } else null
+        compositingStrategy = if (slice != null) {
+            androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        } else {
+            androidx.compose.ui.graphics.CompositingStrategy.Auto
+        }
+    }
+    .drawWithContent {
+        drawContent()
+        val info = findVisibleListItem(listState.layoutInfo, itemIndex) ?: return@drawWithContent
+        val layoutInfo = listState.layoutInfo
+        val slice = computeTopEdgeFadeSlice(
+            canScrollBackward = listState.canScrollBackward,
+            itemVisualTop = (info.offset - layoutInfo.viewportStartOffset).toFloat(),
+            itemHeight = size.height,
+            fadePx = height.toPx(),
+            skipFade = skipFade(),
+        ) ?: return@drawWithContent
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to ComposeColor.Black.copy(alpha = slice.alphaAtStart),
+                1f to ComposeColor.Black.copy(alpha = slice.alphaAtEnd),
+                startY = slice.localStart,
+                endY = slice.localEnd,
+            ),
+            topLeft = androidx.compose.ui.geometry.Offset(0f, slice.localStart),
+            size = androidx.compose.ui.geometry.Size(size.width, slice.localEnd - slice.localStart),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }
+
+/**
+ * Per-card horizontal edge fade for a `LazyRow`: applies `CompositingStrategy.Offscreen` + `BlendMode.DstIn` strictly
+ * to static sibling cards peeking into the left/right fade bands, leaving centered/focused video preview cards with
+ * `CompositingStrategy.Auto` (zero offscreen FBO per video frame).
+ */
+fun Modifier.tvCardHorizontalFade(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    itemIndex: Int,
+    startWidth: Dp = 56.dp,
+    endWidth: Dp = 56.dp,
+    isRtl: Boolean = false,
+    skipFade: () -> Boolean = { false },
+): Modifier = this
+    .graphicsLayer {
+        val info = findVisibleListItem(listState.layoutInfo, itemIndex)
+        val (leftSlice, rightSlice) = if (info != null) {
+            val layoutInfo = listState.layoutInfo
+            computeHorizontalEdgeFadeSlices(
+                canScrollBackward = listState.canScrollBackward,
+                canScrollForward = listState.canScrollForward,
+                itemVisualStart = (info.offset - layoutInfo.viewportStartOffset).toFloat(),
+                itemWidth = if (size.width > 0f) size.width else info.size.toFloat(),
+                viewportWidth = layoutInfo.viewportSize.width.toFloat(),
+                startFadePx = startWidth.toPx(),
+                endFadePx = endWidth.toPx(),
+                isRtl = isRtl,
+                skipFade = skipFade(),
+            )
+        } else null to null
+        compositingStrategy = if (leftSlice != null || rightSlice != null) {
+            androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        } else {
+            androidx.compose.ui.graphics.CompositingStrategy.Auto
+        }
+    }
+    .drawWithContent {
+        drawContent()
+        val info = findVisibleListItem(listState.layoutInfo, itemIndex) ?: return@drawWithContent
+        val layoutInfo = listState.layoutInfo
+        val (leftSlice, rightSlice) = computeHorizontalEdgeFadeSlices(
+            canScrollBackward = listState.canScrollBackward,
+            canScrollForward = listState.canScrollForward,
+            itemVisualStart = (info.offset - layoutInfo.viewportStartOffset).toFloat(),
+            itemWidth = size.width,
+            viewportWidth = layoutInfo.viewportSize.width.toFloat(),
+            startFadePx = startWidth.toPx(),
+            endFadePx = endWidth.toPx(),
+            isRtl = isRtl,
+            skipFade = skipFade(),
+        )
+        if (leftSlice != null) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to ComposeColor.Black.copy(alpha = leftSlice.alphaAtStart),
+                    1f to ComposeColor.Black.copy(alpha = leftSlice.alphaAtEnd),
+                    startX = leftSlice.localStart,
+                    endX = leftSlice.localEnd,
+                ),
+                topLeft = androidx.compose.ui.geometry.Offset(leftSlice.localStart, 0f),
+                size = androidx.compose.ui.geometry.Size(leftSlice.localEnd - leftSlice.localStart, size.height),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        }
+        if (rightSlice != null) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to ComposeColor.Black.copy(alpha = rightSlice.alphaAtStart),
+                    1f to ComposeColor.Black.copy(alpha = rightSlice.alphaAtEnd),
+                    startX = rightSlice.localStart,
+                    endX = rightSlice.localEnd,
+                ),
+                topLeft = androidx.compose.ui.geometry.Offset(rightSlice.localStart, 0f),
+                size = androidx.compose.ui.geometry.Size(rightSlice.localEnd - rightSlice.localStart, size.height),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        }
+    }

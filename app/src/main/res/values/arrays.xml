@@ -308,6 +308,54 @@
         <item>chat_only</item>
     </string-array>
 
+    <string-array name="playerVodQualityEntries">
+        <item>@string/player_vod_quality_same_as_live</item>
+        <item>@string/saved_value</item>
+        <item>@string/auto</item>
+        <item>@string/source</item>
+        <item>2160p60 (4K)</item>
+        <item>2160p (4K)</item>
+        <item>1440p60</item>
+        <item>1440p</item>
+        <item>1080p60</item>
+        <item>1080p</item>
+        <item>720p60</item>
+        <item>720p</item>
+        <item>480p</item>
+        <item>360p</item>
+        <item>160p</item>
+        <item>@string/audio_only</item>
+    </string-array>
+
+    <string-array name="playerVodQualityValues" translatable="false">
+        <item>same</item>
+        <item>saved</item>
+        <item>auto</item>
+        <item>Source</item>
+        <item>2160p60</item>
+        <item>2160</item>
+        <item>1440p60</item>
+        <item>1440</item>
+        <item>1080p60</item>
+        <item>1080</item>
+        <item>720p60</item>
+        <item>720</item>
+        <item>480</item>
+        <item>360</item>
+        <item>160</item>
+        <item>audio_only</item>
+    </string-array>
+
+    <string-array name="tvPreviewQualityEntries">
+        <item>@string/tv_preview_quality_360</item>
+        <item>@string/tv_preview_quality_160</item>
+    </string-array>
+
+    <string-array name="tvPreviewQualityValues" translatable="false">
+        <item>360</item>
+        <item>160</item>
+    </string-array>
+
     <string-array name="tvOledScreensaverTimeoutEntries">
         <item>@string/tv_chat_delay_off</item>
         <item>@string/tv_oled_screensaver_1m</item>
@@ -349,6 +397,7 @@
         <item>@string/lang_gl</item>
         <item>@string/lang_in</item>
         <item>@string/lang_it</item>
+        <item>@string/lang_pl</item>
         <item>@string/lang_pt_br</item>
         <item>@string/lang_tr</item>
         <item>@string/lang_ru</item>
@@ -367,6 +416,7 @@
         <item>gl</item>
         <item>in</item>
         <item>it</item>
+        <item>pl</item>
         <item>pt-BR</item>
         <item>tr</item>
         <item>ru</item>
@@ -560,6 +610,16 @@
         <item>4</item>
         <item>6</item>
     </string-array>
+    <string-array name="chatMessageSpacingEntries">
+        <item>@string/chat_message_spacing_compact</item>
+        <item>@string/chat_message_spacing_normal</item>
+        <item>@string/chat_message_spacing_comfortable</item>
+    </string-array>
+    <string-array name="chatMessageSpacingValues" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
     <string-array name="chatDelayEntries">
         <item>@string/tv_chat_delay_off</item>
         <item>@string/tv_chat_delay_auto</item>
@@ -609,5 +669,17 @@
         <item>2000</item>
         <item>3000</item>
         <item>5000</item>
+    </string-array>
+    <string-array name="bufferPresetEntries">
+        <item>@string/tv_buffer_preset_default</item>
+        <item>@string/tv_buffer_preset_low_latency</item>
+        <item>@string/tv_buffer_preset_stability</item>
+        <item>@string/tv_buffer_preset_custom</item>
+    </string-array>
+    <string-array name="bufferPresetValues" translatable="false">
+        <item>default</item>
+        <item>low_latency</item>
+        <item>stability</item>
+        <item>custom</item>
     </string-array>
 </resources>

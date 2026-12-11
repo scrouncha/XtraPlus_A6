@@ -63,6 +63,7 @@ import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.NavigationUI
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.ui.setupWithNavController
+import coil3.request.transformations
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -132,6 +133,7 @@ class MainActivity : AppCompatActivity() {
         const val INTENT_START_AUDIO_ONLY = "com.github.andreyasadchy.xtra.START_AUDIO_ONLY"
         const val INTENT_PLAY_PAUSE_PLAYER = "com.github.andreyasadchy.xtra.PLAY_PAUSE_PLAYER"
         const val INTENT_CLOSE_PLAYER = "com.github.andreyasadchy.xtra.CLOSE_PLAYER"
+        const val INTENT_OPEN_CAST = "com.github.andreyasadchy.xtra.OPEN_CAST"
         private const val MULTI_STREAM_TAG = "multiStream"
         /** The list of the other streams is loaded again every minute while a stream plays. */
         private const val QUEUE_REFRESH_MS = 60_000L
@@ -174,6 +176,8 @@ class MainActivity : AppCompatActivity() {
         if (com.github.andreyasadchy.xtra.ui.view.TvUi.isTv(this)) {
             forceDisplaySettings()
         }
+        // Google Cast: only mobile UI + Play services + ExoPlayer + switch on, otherwise no CastContext at all
+        com.github.andreyasadchy.xtra.cast.CastManager.init(this)
         // favorite channels, read before the followed streams are loaded (TV and mobile)
         com.github.andreyasadchy.xtra.ui.tv.TvFavorites.load(this)
         if (resources.getBoolean(R.bool.isTv)) {
@@ -829,6 +833,11 @@ class MainActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                com.github.andreyasadchy.xtra.cast.CastManager.remotePlayback.collect { updateCastMiniController() }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.clip.collectLatest { clip ->
                     if (clip != null) {
                         if (!clip.id.isNullOrBlank()) {
@@ -993,6 +1002,12 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         lastUserInteractionAt = android.os.SystemClock.elapsedRealtime()
         restorePlayerFragment()
+        if (!com.github.andreyasadchy.xtra.cast.CastManager.isEnabled(this)) {
+            // Cast switched off in the settings during a session (the player button settings do not recreate this
+            // activity): it ends, and an open player takes the video back (no-op without a CastContext)
+            com.github.andreyasadchy.xtra.cast.CastManager.endSession(stopCasting = true)
+            (playerFragment as? PlayerFragment)?.refreshCastButton()
+        }
         if (isTv) {
             updateTvMenuAccount()
         } else {
@@ -1613,6 +1628,9 @@ class MainActivity : AppCompatActivity() {
             return true
         }
         if (isTv && !dispatchingPlayerKey && (playerFragment as? PlayerFragment)?.onTvChatFreeMoveKey(event) == true) {
+            return true
+        }
+        if (isTv && !dispatchingPlayerKey && (playerFragment as? PlayerFragment)?.onTvStatsFreeMoveKey(event) == true) {
             return true
         }
         if (isTv && !dispatchingPlayerKey && (playerFragment as? PlayerFragment)?.onTvChatScrollKey(event) == true) {
@@ -2510,14 +2528,18 @@ class MainActivity : AppCompatActivity() {
         if (focus) {
             val sideMenu = binding.tvSideMenu
             if (sideMenu != null) {
-                val alreadyOpenWithFocus = !wasCollapsed && sideMenu.hasFocus()
-                tvMenuState.requestFocusSelected()
-                if (!sideMenu.hasFocus()) {
-                    sideMenu.requestFocus()
-                }
-                if (alreadyOpenWithFocus && tvMenuState.focusSelected() && tvMenuState.focusedId == tvMenuState.selected) {
-                    tvMenuState.pendingFocus = false
-                    tvMenuState.suppressFocusCallback = false
+                val alreadyFocusedOnSelected = !wasCollapsed && sideMenu.hasFocus() &&
+                    tvMenuState.focusedId == tvMenuState.selected && tvMenuState.selected != 0
+                if (!alreadyFocusedOnSelected) {
+                    val alreadyOpenWithFocus = !wasCollapsed && sideMenu.hasFocus()
+                    tvMenuState.requestFocusSelected()
+                    if (!sideMenu.hasFocus()) {
+                        sideMenu.requestFocus()
+                    }
+                    if (alreadyOpenWithFocus && tvMenuState.focusSelected() && tvMenuState.focusedId == tvMenuState.selected) {
+                        tvMenuState.pendingFocus = false
+                        tvMenuState.suppressFocusCallback = false
+                    }
                 }
             } else {
                 val selected = binding.navBar.findViewById<View>(binding.navBar.selectedItemId)
@@ -2858,6 +2880,9 @@ class MainActivity : AppCompatActivity() {
                 viewModel.deletePlaybackStates()
             }
         }
+        com.github.andreyasadchy.xtra.ui.tv.TvVodHistorySync.flushPendingLiveSessions(this)
+        com.github.andreyasadchy.xtra.ui.tv.TvRecentChannels.flushPending(this)
+        com.github.andreyasadchy.xtra.ui.tv.TvStats.flushPending(this)
         super.onStop()
     }
 
@@ -2905,6 +2930,16 @@ class MainActivity : AppCompatActivity() {
         setLeaveMuted(false, main = true)
     }
 
+    private fun ensureTvMenuFocusOnWindowReady() {
+        if (!isTv || !isTvMenuShown || tvMultiStreamShown || isTvPlayerOverContent() || hasOpenDialogFragment()) {
+            return
+        }
+        val sideMenu = binding.tvSideMenu ?: return
+        if (!tvMenuState.hasFocusedEntry() || !sideMenu.hasFocus()) {
+            showTvMenu(true)
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // TV: a panel opened from the HUD of the player closed, the HUD comes back
@@ -2913,6 +2948,12 @@ class MainActivity : AppCompatActivity() {
             binding.root.removeCallbacks(keepFocusInPlayerAction)
             binding.root.post(keepFocusInPlayerAction)
             binding.root.postDelayed(keepFocusInPlayerAction, 80L)
+            ensureTvMenuFocusOnWindowReady()
+            binding.root.post {
+                if (!isFinishing && !isDestroyed && hasWindowFocus()) {
+                    ensureTvMenuFocusOnWindowReady()
+                }
+            }
         }
     }
 
@@ -2925,7 +2966,9 @@ class MainActivity : AppCompatActivity() {
             (playerFragment as? PlayerFragment)?.canEnterPictureInPicture() == true
         ) {
             try {
-                enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+                val pipParams = (playerFragment as? PlayerFragment)?.buildPictureInPictureParams()
+                    ?: PictureInPictureParams.Builder().build()
+                enterPictureInPictureMode(pipParams)
             } catch (e: IllegalStateException) {
                 //device doesn't support PIP
             }
@@ -3154,6 +3197,7 @@ class MainActivity : AppCompatActivity() {
                     startOfflineVideo(it)
                 }
             }
+            INTENT_OPEN_CAST -> openCastContent()
             INTENT_OPEN_PLAYER -> {
                 if (playerFragment != null) {
                     (playerFragment as? PlayerFragment)?.maximize()
@@ -3192,7 +3236,11 @@ class MainActivity : AppCompatActivity() {
     var dvrChatVideoId: String? = null
     private var currentStreamLogin: String? = null
 
-    private var switchJob: kotlinx.coroutines.Job? = null
+    private var switchBurstCommitJob: kotlinx.coroutines.Job? = null
+    private var switchOfflineVerifyJob: kotlinx.coroutines.Job? = null
+    private var pendingBurstTarget: Stream? = null
+    private var pendingBurstDirection: Int = 0
+    private var lastSwitchCommitAtMs: Long = 0L
     private var queueCheckJob: kotlinx.coroutines.Job? = null
 
     /** Loads the list the current stream was opened from again (followed, a category, popular...), null when it can't be. */
@@ -3200,64 +3248,101 @@ class MainActivity : AppCompatActivity() {
     private var queueRefreshedAt = 0L
     private var queueRefreshJob: kotlinx.coroutines.Job? = null
 
-    /** A left / right pressed while a switch was still being made: done right after it, not lost. */
-    private var pendingSwitch = 0
+    fun pendingSwitchPreviewStream(): Stream? = pendingBurstTarget
+
+    private fun cancelPendingStreamSwitch() {
+        switchBurstCommitJob?.cancel()
+        switchBurstCommitJob = null
+        switchOfflineVerifyJob?.cancel()
+        switchOfflineVerifyJob = null
+        pendingBurstTarget = null
+        pendingBurstDirection = 0
+    }
 
     fun switchStream(offset: Int) {
-        if (streamQueue.size < 2) {
+        val queue = streamQueue
+        if (queue.size < 2) {
             return
         }
-        if (switchJob?.isActive == true) {
-            pendingSwitch = offset
+        val now = android.os.SystemClock.elapsedRealtime()
+        val inBurst = switchBurstCommitJob?.isActive == true || (now - lastSwitchCommitAtMs) < 380L
+        val anchorLogin = pendingBurstTarget?.channelLogin ?: currentStreamLogin
+        val index = queue.indexOfFirst { it.channelLogin != null && it.channelLogin == anchorLogin }
+        val nextIndex = Math.floorMod(index + offset, queue.size)
+        val next = queue.getOrNull(nextIndex) ?: return
+
+        if (!inBurst) {
+            // Single click: start immediately with 0 ms delay (offline verification runs in parallel).
+            lastSwitchCommitAtMs = now
+            commitStreamSwitch(next, offset, autoSkipDepth = 0)
             return
         }
-        pendingSwitch = 0
-        switchJob = lifecycleScope.launch {
-            var tries = 0
-            while (tries++ < 5) {
-                val queue = streamQueue
-                if (queue.size < 2) {
-                    return@launch
-                }
-                val index = queue.indexOfFirst { it.channelLogin != null && it.channelLogin == currentStreamLogin }
-                val nextIndex = Math.floorMod(index + offset, queue.size)
-                val next = queue.getOrNull(nextIndex) ?: return@launch
-                // a streamer of the list that stopped since: out of the list, the next one in the same direction
-                if (isOffline(next)) {
-                    streamQueue = queue.filter { it !== next }
-                    if (index < 0) {
-                        return@launch
-                    }
-                    continue
-                }
-                // the HUD of the stream reached is shown for a moment, left / right keep switching
-                com.github.andreyasadchy.xtra.ui.player.PlayerFragment.peekHudOnStart = true
-                startStream(next)
-                // the list is loaded again in the background for the next switch, the switch itself does not wait for it
-                refreshQueueIfOld()
-                // near the end of the list: its next page comes after it
-                val at = streamQueue.indexOf(next)
-                if (at >= 0 && (if (offset > 0) at >= streamQueue.size - 3 else at <= 2)) {
-                    extendQueue()
-                }
-                val updated = streamQueue
-                val newIndex = updated.indexOf(next)
-                // the streamers that left and right go to now
-                com.github.andreyasadchy.xtra.ui.player.TvSwitchOverlay.show(
-                    this@MainActivity,
-                    updated.getOrNull(Math.floorMod(newIndex - 1, updated.size)),
-                    updated.getOrNull(Math.floorMod(newIndex + 1, updated.size)),
-                )
-                return@launch
+
+        // Rapid burst zapping: step the target in memory and update both HUDs instantly without
+        // destroying/recreating PlayerFragment on intermediate clicks; commit once the user pauses.
+        switchOfflineVerifyJob?.cancel()
+        switchOfflineVerifyJob = null
+        pendingBurstTarget = next
+        pendingBurstDirection = offset
+        (playerFragment as? PlayerFragment)?.previewSwitchTarget(next)
+        com.github.andreyasadchy.xtra.ui.player.TvSwitchOverlay.show(
+            this,
+            queue.getOrNull(Math.floorMod(nextIndex - 1, queue.size)),
+            queue.getOrNull(Math.floorMod(nextIndex + 1, queue.size)),
+        )
+        switchBurstCommitJob?.cancel()
+        switchBurstCommitJob = lifecycleScope.launch {
+            kotlinx.coroutines.delay(280L)
+            val target = pendingBurstTarget ?: return@launch
+            val dir = pendingBurstDirection.takeIf { it != 0 } ?: offset
+            pendingBurstTarget = null
+            pendingBurstDirection = 0
+            if (!isFinishing && playerFragment != null && target.channelLogin != currentStreamLogin) {
+                lastSwitchCommitAtMs = android.os.SystemClock.elapsedRealtime()
+                commitStreamSwitch(target, dir, autoSkipDepth = 0)
             }
         }
-        // a left / right pressed meanwhile: the next switch once this one is made
-        switchJob?.invokeOnCompletion {
-            binding.root.post {
-                val next = pendingSwitch
-                pendingSwitch = 0
-                if (next != 0 && !isFinishing) {
-                    switchStream(next)
+    }
+
+    private fun commitStreamSwitch(next: Stream, offset: Int, autoSkipDepth: Int) {
+        // the HUD of the stream reached is shown for a moment, left / right keep switching
+        com.github.andreyasadchy.xtra.ui.player.PlayerFragment.peekHudOnStart = true
+        startStream(next)
+        // the list is loaded again in the background for the next switch, the switch itself does not wait for it
+        refreshQueueIfOld()
+        // near the end of the list: its next page comes after it
+        val at = streamQueue.indexOf(next)
+        if (at >= 0 && (if (offset > 0) at >= streamQueue.size - 3 else at <= 2)) {
+            extendQueue()
+        }
+        val updated = streamQueue
+        val newIndex = updated.indexOf(next)
+        // the streamers that left and right go to now
+        com.github.andreyasadchy.xtra.ui.player.TvSwitchOverlay.show(
+            this,
+            updated.getOrNull(Math.floorMod(newIndex - 1, updated.size)),
+            updated.getOrNull(Math.floorMod(newIndex + 1, updated.size)),
+        )
+        // Verify in the background that the target didn't just go offline; if it did, skip automatically.
+        if (autoSkipDepth < 4) {
+            val expectedLogin = next.channelLogin
+            switchOfflineVerifyJob = lifecycleScope.launch {
+                if (!isOffline(next)) return@launch
+                val currentQueue = streamQueue
+                val filtered = currentQueue.filter { it !== next }
+                streamQueue = filtered
+                if (isFinishing || playerFragment == null || pendingBurstTarget != null) return@launch
+                if (currentStreamLogin != expectedLogin || filtered.isEmpty()) return@launch
+                val oldIdx = currentQueue.indexOfFirst { it === next }
+                val fallbackIdx = if (oldIdx >= 0) {
+                    Math.floorMod(if (offset > 0) oldIdx else oldIdx - 1, filtered.size)
+                } else {
+                    0
+                }
+                val replacement = filtered.getOrNull(fallbackIdx) ?: return@launch
+                if (replacement.channelLogin != currentStreamLogin) {
+                    lastSwitchCommitAtMs = android.os.SystemClock.elapsedRealtime()
+                    commitStreamSwitch(replacement, offset, autoSkipDepth + 1)
                 }
             }
         }
@@ -3430,17 +3515,34 @@ class MainActivity : AppCompatActivity() {
     fun startMultiStream(streams: List<Stream>, origin: Stream? = null) {
         // from here the focus belongs to the streams: nothing behind them (home, lists, side menu) may take it
         tvMultiStreamShown = true
+        com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended = true
+        com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.releaseAll()
         hideTvMenu()
         closeTvPip()
+        val hadActivePlayer = playerFragment != null
         (playerFragment as? PlayerFragment)?.let {
             it.close()
             closePlayer(focusHome = false)
         }
         setMainContentFocusable(false)
         binding.navBarContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        supportFragmentManager.beginTransaction()
-            .replace(R.id.playerContainer, com.github.andreyasadchy.xtra.ui.player.MultiStreamFragment.newInstance(streams, origin), MULTI_STREAM_TAG)
-            .commit()
+        val commitMultiStream = {
+            if (!isFinishing && !isDestroyed && tvMultiStreamShown) {
+                supportFragmentManager.beginTransaction()
+                    .replace(
+                        R.id.playerContainer,
+                        com.github.andreyasadchy.xtra.ui.player.MultiStreamFragment.newInstance(streams, origin),
+                        MULTI_STREAM_TAG,
+                    )
+                    .commitAllowingStateLoss()
+            }
+        }
+        if (hadActivePlayer) {
+            // Allow hardware video decoders (e.g. Amlogic MediaCodec HAL) to finish tearing down before MultiStream opens
+            binding.root.postDelayed(commitMultiStream, 140L)
+        } else {
+            commitMultiStream()
+        }
     }
 
     /** A multi-stream is shown (set before its screen is made, so that the focus waits for it). */
@@ -3659,6 +3761,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun startStream(stream: Stream, queue: List<Stream>? = null, queueSource: (() -> androidx.paging.PagingSource<Int, Stream>)? = null, peekHud: Boolean = false) {
+        cancelPendingStreamSwitch()
         currentClipId = null
         // TV: the info of the stream for a moment each time a stream starts (from the home, a list, a switch...)
         com.github.andreyasadchy.xtra.ui.player.PlayerFragment.peekHudImmediateSwitch =
@@ -3782,11 +3885,28 @@ class MainActivity : AppCompatActivity() {
             // a thumbnail Twitch has not made yet is replaced by the picture of the channel (TvThumbnails)
             com.github.andreyasadchy.xtra.ui.tv.TvThumbnails.remember(stream)
             val thumbnail = stream.thumbnail?.takeUnless { stream.thumbnailURL.isNullOrBlank() }
-            listOfNotNull(
-                com.github.andreyasadchy.xtra.ui.tv.TvThumbnails.withStamp(thumbnail, com.github.andreyasadchy.xtra.ui.tv.TvThumbnails.minute()),
-                stream.channelImage,
-            ).forEach { url ->
-                loader.enqueue(coil3.request.ImageRequest.Builder(this).data(url).build())
+            com.github.andreyasadchy.xtra.ui.tv.TvThumbnails.withStamp(
+                thumbnail,
+                com.github.andreyasadchy.xtra.ui.tv.TvThumbnails.minute(),
+            )?.let { thumbUrl ->
+                loader.enqueue(
+                    coil3.request.ImageRequest.Builder(this)
+                        .data(thumbUrl)
+                        .size(
+                            com.github.andreyasadchy.xtra.ui.tv.TvLoadingPicture.THUMB_WIDTH,
+                            com.github.andreyasadchy.xtra.ui.tv.TvLoadingPicture.THUMB_HEIGHT,
+                        )
+                        .build()
+                )
+            }
+            stream.channelImage?.takeIf { it.isNotBlank() }?.let { avatarUrl ->
+                loader.enqueue(
+                    coil3.request.ImageRequest.Builder(this)
+                        .data(avatarUrl)
+                        .size(128, 128)
+                        .transformations(coil3.transform.CircleCropTransformation())
+                        .build()
+                )
             }
         }
     }
@@ -3804,9 +3924,9 @@ class MainActivity : AppCompatActivity() {
         neighborJob = lifecycleScope.launch {
             // the pictures of the 2 streams on each side first (small, quick): a switch to them shows their picture at
             // once, like a stream already seen
-            kotlinx.coroutines.delay(1500L)
+            kotlinx.coroutines.delay(350L)
             preloadNeighborPictures(login)
-            kotlinx.coroutines.delay(2500L)
+            kotlinx.coroutines.delay(3650L)
             var first = true
             while (currentStreamLogin == login && playerFragment != null) {
                 val queue = streamQueue
@@ -3830,7 +3950,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun startVideo(video: Video, offset: Long?, ignoreSavedPosition: Boolean = false, qualities: String? = null) {
+    fun startVideo(
+        video: Video,
+        offset: Long?,
+        ignoreSavedPosition: Boolean = false,
+        qualities: String? = null,
+        skipAccessToken: Boolean = false,
+    ) {
         currentClipId = null
         if (video.id != null) {
             if (isTv) {
@@ -3874,6 +4000,7 @@ class MainActivity : AppCompatActivity() {
             videoAnimatedPreviewURL = video.animatedPreviewURL,
             position = offset,
             qualities = qualities,
+            skipAccessToken = skipAccessToken,
         )
         BasePlaybackService.pendingImmediatePlaybackState = state
         viewModel.savePlaybackState(state)
@@ -4132,11 +4259,14 @@ class MainActivity : AppCompatActivity() {
         supportFragmentManager.beginTransaction()
             .replace(R.id.playerContainer, fragment).commit()
         viewModel.isPlayerOpened = true
+        updateCastMiniController()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
             prefs.getBoolean(C.PLAYER_PICTURE_IN_PICTURE, true)
         ) {
-            setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(true).build())
+            val pipParams = (fragment as? PlayerFragment)?.buildPictureInPictureParams(autoEnter = true)
+                ?: PictureInPictureParams.Builder().setAutoEnterEnabled(true).build()
+            setPictureInPictureParams(pipParams)
         }
     }
 
@@ -4300,7 +4430,53 @@ class MainActivity : AppCompatActivity() {
         com.github.andreyasadchy.xtra.ui.tv.TvPlaybackState.update(mainLogin, pipLogins)
     }
 
+    /**
+     * Google Cast, mobile UI: what this app casts can be controlled from the bottom of the app once the player is closed
+     * (the player itself is the remote while it is open). The fragment is inflated only with a CastContext.
+     */
+    private fun updateCastMiniController() {
+        val container = binding.castMiniController ?: return
+        val remote = com.github.andreyasadchy.xtra.cast.CastManager.remotePlayback.value
+        val visible = com.github.andreyasadchy.xtra.cast.CastManager.castContext != null &&
+                com.github.andreyasadchy.xtra.cast.CastManager.isConnected &&
+                remote?.isOwnMedia == true && !viewModel.isPlayerOpened
+        if (visible && container.childCount == 0 && !supportFragmentManager.isStateSaved) {
+            layoutInflater.inflate(R.layout.player_cast_mini_controller, container, true)
+        }
+        container.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    /** From the Cast notification or the mini controller: the player on what is cast; it goes in remote mode by itself. */
+    private fun openCastContent() {
+        val remote = com.github.andreyasadchy.xtra.cast.CastManager.remotePlayback.value ?: return
+        val id = remote.contentId ?: return
+        val player = playerFragment as? PlayerFragment
+        if (player != null && player.castContent() == (remote.contentKind to id)) {
+            player.maximize()
+            return
+        }
+        when (remote.contentKind) {
+            com.github.andreyasadchy.xtra.cast.CastMediaSpec.Kind.STREAM -> startStream(
+                Stream(
+                    channelLogin = id,
+                    channelName = remote.title ?: id,
+                    title = remote.subtitle,
+                    thumbnailURL = remote.imageUrl,
+                )
+            )
+            com.github.andreyasadchy.xtra.cast.CastMediaSpec.Kind.CLIP -> viewModel.loadClip(
+                id,
+                prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                TwitchApiHelper.getGQLHeaders(this),
+                TwitchApiHelper.getHelixHeaders(this),
+                prefs.getBoolean(C.ENABLE_INTEGRITY, false),
+            )
+            null -> {}
+        }
+    }
+
     fun closePlayer(focusHome: Boolean = true) {
+        cancelPendingStreamSwitch()
         binding.root.removeCallbacks(keepFocusInPlayerAction)
         currentClipId = null
         val closingStream = currentPlayingStream() ?: currentStream
@@ -4333,6 +4509,7 @@ class MainActivity : AppCompatActivity() {
         }
         updateTvNowPlaying()
         viewModel.isPlayerOpened = false
+        updateCastMiniController()
         if (!tvMultiStreamShown) {
             refreshVisibleScreensIfStale(60_000L)
         }
@@ -4374,6 +4551,8 @@ class MainActivity : AppCompatActivity() {
             viewModel.sleepTimer = Timer().apply {
                 schedule(duration) {
                     lifecycleScope.launch {
+                        // the sleep timer stops what plays, on a Cast device too (closing the player alone keeps it)
+                        com.github.andreyasadchy.xtra.cast.CastManager.endSession(stopCasting = true)
                         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                             (playerFragment as? PlayerFragment)?.also {
                                 it.minimize()

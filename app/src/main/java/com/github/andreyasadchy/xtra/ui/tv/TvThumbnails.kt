@@ -2,42 +2,42 @@ package com.github.andreyasadchy.xtra.ui.tv
 
 import coil3.intercept.Interceptor
 import coil3.request.CachePolicy
+import coil3.request.ErrorResult
 import coil3.request.ImageResult
 import com.github.andreyasadchy.xtra.model.ui.Stream
-import com.github.andreyasadchy.xtra.util.NetworkUtils.executeAsync
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
-import kotlin.time.Instant
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 
 /**
- * Twitch makes the thumbnail of a stream a few minutes after it starts (sometimes more): until then it gives a grey
- * picture with a camera. [PreviewInterceptor] puts the picture of the channel in its place, wherever a stream picture is
- * loaded (cards, stream banner of the player, picture while a stream loads), as long as Twitch has no thumbnail.
+ * Twitch makes the thumbnail of a stream a few minutes after it starts (sometimes 15+ minutes): until then it redirects
+ * to a grey camera image ("404_preview"). We intercept that redirect on the fly during the normal image fetch (zero
+ * extra HEAD requests, works regardless of stream uptime) and let [PreviewInterceptor] substitute the channel avatar.
  */
 object TvThumbnails {
 
-    /** A stream younger than this may still have no thumbnail: its address is checked before being loaded. */
-    private const val CHECK_MS = 12 * 60_000L
     private const val PLACEHOLDER_KEEP_MS = 120_000L
     /** Thumbnail URL cache bucket (3 minutes) so returning to lists hits Coil cache cleanly. */
     private const val STAMP_BUCKET_MS = 3 * 60_000L
 
-    private class Channel(val image: String?, val createdAt: Long?)
-    private class Check(val placeholder: Boolean, val at: Long)
+    /** Maximum cached channel/check entries kept in memory across long sessions. */
+    private const val MAX_CACHE_ENTRIES = 600
+
+    private class Channel(val image: String?)
+    private class Check(val at: Long)
 
     private val channels = HashMap<String, Channel>()
-    private val checks = HashMap<String, Check>()
+    private val placeholders = HashMap<String, Check>()
 
-    /** The picture of the channel and the start of its stream, used when its thumbnail does not exist yet. */
+    /** The picture of the channel, used when its live thumbnail does not exist yet. */
     fun remember(stream: Stream) {
         val login = stream.channelLogin?.lowercase() ?: return
-        val createdAt = stream.createdAt?.let { Instant.parseOrNull(it) }?.toEpochMilliseconds()?.takeIf { it > 0 }
+        val image = stream.channelImage?.takeIf { it.isNotBlank() } ?: return
         synchronized(channels) {
-            val previous = channels[login]
-            channels[login] = Channel(stream.channelImage?.takeIf { it.isNotBlank() } ?: previous?.image, createdAt ?: previous?.createdAt)
+            if (channels.size >= MAX_CACHE_ENTRIES && !channels.containsKey(login)) {
+                channels.clear()
+            }
+            channels[login] = Channel(image)
         }
     }
 
@@ -51,50 +51,116 @@ object TvThumbnails {
     }
 
     /** Login of a stream thumbnail address of Twitch ("…/previews-ttv/live_user_<login>-1280x720.jpg"), else null. */
-    private fun loginOf(url: String): String? {
+    internal fun loginOf(url: String): String? {
         if (!url.contains("/previews-ttv/live_user_")) return null
         return url.substringAfter("live_user_").substringBefore('?').substringBeforeLast('-').lowercase().takeIf { it.isNotBlank() }
     }
 
-    /**
-     * Twitch sends a stream without a thumbnail yet to its grey picture ("404_preview"): asked without following the
-     * redirection. Kept two minutes. Only for a stream known to have started less than 12 minutes ago.
-     */
-    private suspend fun isPlaceholder(client: OkHttpClient, url: String, login: String): Boolean {
-        val createdAt = synchronized(channels) { channels[login]?.createdAt } ?: return false
-        if (System.currentTimeMillis() - createdAt > CHECK_MS) return false
+    internal fun isPlaceholderRedirectUrl(requestedUrl: String, targetUrl: String?): Boolean {
+        if (loginOf(requestedUrl) == null) return false
+        return targetUrl?.contains("404_preview", ignoreCase = true) == true
+    }
+
+    fun hasFallbackImage(url: String): Boolean {
+        val login = loginOf(url) ?: return false
+        return synchronized(channels) { !channels[login]?.image.isNullOrBlank() }
+    }
+
+    fun markPlaceholder(url: String, nowMs: Long = System.currentTimeMillis()) {
         val key = url.substringBefore('?')
-        synchronized(checks) {
-            checks[key]?.takeIf { System.currentTimeMillis() - it.at < PLACEHOLDER_KEEP_MS }?.let { return it.placeholder }
+        synchronized(placeholders) {
+            if (placeholders.size >= MAX_CACHE_ENTRIES && !placeholders.containsKey(key)) {
+                placeholders.entries.removeAll { (_, c) -> nowMs - c.at >= PLACEHOLDER_KEEP_MS }
+                if (placeholders.size >= MAX_CACHE_ENTRIES) {
+                    placeholders.clear()
+                }
+            }
+            placeholders[key] = Check(nowMs)
         }
-        val placeholder = withContext(Dispatchers.IO) {
-            try {
-                client.newBuilder().followRedirects(false).followSslRedirects(false).callTimeout(2, TimeUnit.SECONDS).build()
-                    .newCall(Request.Builder().url(url).head().build()).executeAsync().use { response ->
-                        response.isRedirect && response.header("Location")?.contains("404_preview") == true
-                    }
-            } catch (e: Exception) {
+    }
+
+    fun isKnownPlaceholder(url: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val key = url.substringBefore('?')
+        return synchronized(placeholders) {
+            val entry = placeholders[key] ?: return false
+            if (nowMs - entry.at < PLACEHOLDER_KEEP_MS) {
+                true
+            } else {
+                placeholders.remove(key)
                 false
             }
         }
-        synchronized(checks) { checks[key] = Check(placeholder, System.currentTimeMillis()) }
-        return placeholder
+    }
+
+    @Volatile
+    private var imageClientPair: Pair<OkHttpClient, OkHttpClient>? = null
+
+    /**
+     * Returns an OkHttpClient sharing [base]'s connection pool and dispatcher, with a zero-overhead interceptor
+     * that catches Twitch's `302 -> 404_preview` grey camera redirect on the fly (even before downloading the
+     * placeholder JPEG) when a channel avatar fallback is available.
+     */
+    fun wrapOkHttpClientForImages(base: OkHttpClient): OkHttpClient {
+        imageClientPair?.let { (cachedBase, derived) ->
+            if (cachedBase === base) return derived
+        }
+        val derived = base.newBuilder()
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                val reqUrl = req.url.toString()
+                val response = chain.proceed(req)
+                val location = if (response.isRedirect) response.header("Location") else null
+                if (location != null && isPlaceholderRedirectUrl(reqUrl, location) && hasFallbackImage(reqUrl)) {
+                    markPlaceholder(reqUrl)
+                    response.close()
+                    return@addNetworkInterceptor Response.Builder()
+                        .request(req)
+                        .protocol(response.protocol)
+                        .code(404)
+                        .message("Twitch preview placeholder")
+                        .body("".toResponseBody(null))
+                        .build()
+                }
+                response
+            }
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val reqUrl = req.url.toString()
+                val response = chain.proceed(req)
+                val finalUrl = response.request.url.toString()
+                if (isPlaceholderRedirectUrl(reqUrl, finalUrl) && hasFallbackImage(reqUrl)) {
+                    markPlaceholder(reqUrl)
+                    response.close()
+                    return@addInterceptor Response.Builder()
+                        .request(req)
+                        .protocol(response.protocol)
+                        .code(404)
+                        .message("Twitch preview placeholder")
+                        .body("".toResponseBody(null))
+                        .build()
+                }
+                response
+            }
+            .build()
+        imageClientPair = base to derived
+        return derived
     }
 
     /** In the image loader of the app: a stream thumbnail Twitch has not made yet is replaced by the picture of the channel. */
-    class PreviewInterceptor(private val client: () -> OkHttpClient) : Interceptor {
+    class PreviewInterceptor : Interceptor {
         override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
             val request = chain.request
-            val url = request.data as? String
-            // a copy already loaded (without the network) is never checked
-            if (url == null || request.networkCachePolicy == CachePolicy.DISABLED) return chain.proceed()
+            val url = request.data as? String ?: return chain.proceed()
             val login = loginOf(url) ?: return chain.proceed()
             val image = synchronized(channels) { channels[login]?.image } ?: return chain.proceed()
-            return if (isPlaceholder(client(), url, login)) {
-                chain.withRequest(request.newBuilder().data(image).build()).proceed()
-            } else {
-                chain.proceed()
+            if (request.networkCachePolicy != CachePolicy.DISABLED && isKnownPlaceholder(url)) {
+                return chain.withRequest(request.newBuilder().data(image).build()).proceed()
             }
+            val result = chain.proceed()
+            if (result is ErrorResult && isKnownPlaceholder(url)) {
+                return chain.withRequest(request.newBuilder().data(image).build()).proceed()
+            }
+            return result
         }
     }
 

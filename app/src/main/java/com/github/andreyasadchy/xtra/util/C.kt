@@ -214,6 +214,13 @@ object C {
     const val PLAYER_CATEGORY = "player_category"
     const val PLAYER_VOLUME_BUTTON = "player_volumebutton"
     const val PLAYER_AUDIO_COMPRESSOR_BUTTON = "player_audio_compressor_button"
+    const val PLAYER_CAST = "player_cast"
+    /** "Devices on local network" was asked once for Cast: after a denial without rationale only the app settings can grant it. */
+    const val PLAYER_CAST_PERMISSION_ASKED = "player_cast_permission_asked"
+    /** Mobile player: allow free 2-finger pinch-to-zoom (up to 4x) and 1-finger panning on live/VOD/clip video. */
+    const val PLAYER_FREE_ZOOM = "player_free_zoom"
+
+    const val PLAYER_MIRROR = "player_mirror"
     const val PLAYER_GAMES_BUTTON = "player_gamesbutton"
     const val PLAYER_VIEWER_LIST = "player_viewerlist"
     const val PLAYER_MENU = "player_menu"
@@ -248,6 +255,9 @@ object C {
     const val PLAYER_LIVE_MIN_SPEED = "player_live_min_speed"
     const val PLAYER_LIVE_MAX_SPEED = "player_live_max_speed"
     const val PLAYER_LIVE_TARGET_OFFSET = "player_live_target_offset"
+    const val PLAYER_BUFFER_PRESET = "player_buffer_preset"
+    const val PLAYER_BUFFER_WARNING = "player_buffer_warning"
+    const val PLAYER_BUFFER_RESET = "player_buffer_reset"
     const val PLAYER_BUFFER_MIN = "player_buffer_min"
     const val PLAYER_BUFFER_MAX = "player_buffer_max"
     const val PLAYER_BUFFER_PLAYBACK = "player_buffer_playback"
@@ -287,6 +297,10 @@ object C {
     const val TV_DPAD_UP_DOWN = "tv_dpad_up_down"
     const val TV_BUTTON_STREAM_LIST = "tv_button_stream_list"
     const val TV_BUTTON_STATS = "tv_button_stats"
+    const val TV_STATS_ENABLED = "tv_stats_enabled"
+    const val TV_STATS_FREE_ACTIVE = "tv_stats_free_active"
+    const val TV_STATS_FREE_X = "tv_stats_free_x"
+    const val TV_STATS_FREE_Y = "tv_stats_free_y"
     const val TV_BUTTON_CHAT_MESSAGE = "tv_button_chat_message"
     const val TV_BUTTON_MULTI_STREAM = "tv_button_multi_stream"
     const val TV_BUTTON_CHAT_LAYOUT = "tv_button_chat_layout"
@@ -328,6 +342,11 @@ object C {
     const val CHAT_RANDOM_COLOR = "chat_randomcolor"
     const val CHAT_THEME_ADAPTED_USERNAME_COLOR = "chat_theme_adapted_username_color"
     const val CHAT_BOLD_NAMES = "chat_boldnames"
+    const val CHAT_ALTERNATING_ROWS = "chat_alternating_rows"
+    const val CHAT_MESSAGE_DIVIDERS = "chat_message_dividers"
+    const val CHAT_MESSAGE_SPACING = "chat_message_spacing"
+    const val CHAT_TEXT_SHADOW = "chat_text_shadow"
+    const val CHAT_EMOTE_SUGGESTION_BAR = "chat_emote_suggestion_bar"
     const val CHAT_LIMIT = "chat_limit"
     const val CHAT_SLOW_RATE = "chat_slow_rate"
     const val CHAT_HIDE_BOTS = "chat_hide_bots"
@@ -387,6 +406,12 @@ object C {
     const val TV_WALLPAPER_ROTATION_POOL = "tv_wallpaper_rotation_pool"
     const val TV_EMOTE_USAGE_COUNTS = "tv_emote_usage_counts"
     const val TV_PREVIEW_DELAY = "tv_preview_delay"
+    const val TV_PREVIEW_QUALITY = "tv_preview_quality"
+    const val TV_MULTISTREAM_COMPAT_DECODER = "tv_multistream_compat_decoder"
+    const val PLAYER_DEFAULT_VOD_QUALITY = "player_default_vod_quality"
+    const val PLAYER_VOD_QUALITY = "player_vod_quality"
+    const val PLAYER_PORTRAIT_FULLSCREEN = "player_portrait_fullscreen"
+    const val PLAYER_PORTRAIT_AUTO_VERTICAL = "player_portrait_auto_vertical"
     const val TV_HIDE_MENU_STATS = "tv_hide_menu_stats"
     const val TV_BACK_CLOSES_MENU = "tv_back_closes_menu"
     const val TV_DISABLE_SOFT_KEYBOARD = "tv_disable_soft_keyboard"
@@ -408,6 +433,16 @@ object C {
     const val TV_CHAT_QR_TOKEN = "tv_chat_qr_token"
     /** TV: automatically start the local Wi-Fi QR phone chat server when opening a live stream (default false). */
     const val TV_CHAT_QR_AUTO_START = "tv_chat_qr_auto_start"
+
+    const val CHAT_PREDICTIONS_MODE = "chat_predictions_mode"
+
+    /** In-chat prediction banner mode: 0 = Off, 1 = On (30s), 2 = On (full duration, default). */
+    fun getChatPredictionsMode(prefs: android.content.SharedPreferences): Int {
+        if (prefs.contains(CHAT_PREDICTIONS_MODE)) {
+            return prefs.getInt(CHAT_PREDICTIONS_MODE, 2).coerceIn(0, 2)
+        }
+        return if (prefs.getBoolean(CHAT_PREDICTIONS_SHOW, true)) 2 else 0
+    }
 
     fun getTvPredictionsPopupMode(prefs: android.content.SharedPreferences): Int {
         if (prefs.contains(TV_CHAT_PREDICTIONS_MODE)) {

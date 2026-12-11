@@ -2,6 +2,7 @@ package com.github.andreyasadchy.xtra.ui.tv
 
 import android.content.Context
 import androidx.core.content.edit
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,6 +35,29 @@ object TvStats {
     private const val LONGEST_LOGIN = "longest_login"
     private const val LONGEST_AT = "longest_at"
     private const val KEEP_DAYS = 400
+    private const val WRITE_DEBOUNCE_MS = 4_500L
+
+    private sealed class PendingOp {
+        class WatchTime(
+            val now: Long,
+            val channelLogin: String?,
+            val channelName: String?,
+            val ms: Long,
+            val gameId: String?,
+            val gameName: String?,
+            val channelImage: String?,
+        ) : PendingOp()
+
+        class Increment(val key: String, val daysKey: String?, val now: Long) : PendingOp()
+        class ProxyUse(val name: String) : PendingOp()
+    }
+
+    private val ioScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+    private var pendingPrefsName: String? = null
+    private val pendingOps = ArrayList<PendingOp>()
+    private var pendingFlushJob: kotlinx.coroutines.Job? = null
 
     /** The session going on: the same channel watched without a stop of more than 2 minutes. */
     private var sessionLogin: String? = null
@@ -52,8 +76,10 @@ object TvStats {
         val since: Long,
     )
 
+    private fun prefsName(context: Context) = FILE + TvAccounts.storageSuffix(context)
+
     private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(FILE + TvAccounts.storageSuffix(context), Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences(prefsName(context), Context.MODE_PRIVATE)
 
     /** Changes each time a statistic is counted: the home shows them again even when it never left the screen. */
     val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
@@ -64,6 +90,156 @@ object TvStats {
         sessionMs = 0L
         sessionLastAt = 0L
         changes.value = System.nanoTime()
+    }
+
+    private fun enqueueLocked(context: Context, op: PendingOp) {
+        val appCtx = context.applicationContext
+        val target = prefsName(appCtx)
+        if (pendingPrefsName != null && pendingPrefsName != target && pendingOps.isNotEmpty()) {
+            flushPendingLocked(appCtx, notify = false)
+        }
+        pendingPrefsName = target
+        pendingOps.add(op)
+        pendingFlushJob?.cancel()
+        pendingFlushJob = ioScope.launch {
+            kotlinx.coroutines.delay(WRITE_DEBOUNCE_MS)
+            flushPending(appCtx)
+        }
+    }
+
+    /**
+     * Flushes any queued stat updates to `tv_stats` in one single SharedPreferences edit.
+     */
+    @Synchronized
+    fun flushPending(context: Context) {
+        flushPendingLocked(context.applicationContext, notify = true)
+    }
+
+    @Synchronized
+    private fun flushPendingLocked(appCtx: Context, notify: Boolean) {
+        pendingFlushJob?.cancel()
+        pendingFlushJob = null
+        if (pendingOps.isEmpty()) return
+        val ops = ArrayList(pendingOps)
+        pendingOps.clear()
+        val targetPrefsName = pendingPrefsName ?: prefsName(appCtx)
+        val prefs = appCtx.getSharedPreferences(targetPrefsName, Context.MODE_PRIVATE)
+
+        val needSince = !prefs.contains(SINCE)
+        var watchMs: Long? = null
+        var daysJson: JSONObject? = null
+        var hoursArr: JSONArray? = null
+        var streamersJson: JSONObject? = null
+        var streamerDaysJson: JSONObject? = null
+        var namesJson: JSONObject? = null
+        var avatarsJson: JSONObject? = null
+        var gameDaysJson: JSONObject? = null
+        var gameIdsJson: JSONObject? = null
+        var proxiesJson: JSONObject? = null
+        var longestMs = prefs.getLong(LONGEST_MS, 0)
+        var longestDirty = false
+        var longestLogin: String? = null
+        var longestAt = 0L
+        val intCounters = HashMap<String, Int>()
+        val daysCounters = HashMap<String, JSONObject>()
+
+        for (op in ops) {
+            when (op) {
+                is PendingOp.WatchTime -> {
+                    val now = op.now
+                    val day = dayKey(now)
+                    watchMs = (watchMs ?: prefs.getLong(WATCH_MS, 0)) + op.ms
+                    val dJson = daysJson ?: JSONObject(prefs.getString(DAYS, null) ?: "{}").also { daysJson = it }
+                    prune(addTo(dJson, day, op.ms))
+
+                    val filled = hoursArr ?: run {
+                        val existing = JSONArray(prefs.getString(HOURS, null) ?: "[]")
+                        JSONArray().apply {
+                            for (i in 0 until 168) put(if (i < existing.length()) existing.optLong(i, 0) else 0L)
+                        }.also { hoursArr = it }
+                    }
+                    val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now }
+                    val weekday = (calendar.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
+                    val index = weekday * 24 + calendar.get(java.util.Calendar.HOUR_OF_DAY)
+                    filled.put(index, filled.optLong(index, 0) + op.ms)
+
+                    val channelLogin = op.channelLogin
+                    if (!channelLogin.isNullOrBlank()) {
+                        val sJson = streamersJson ?: JSONObject(prefs.getString(STREAMERS, null) ?: "{}").also { streamersJson = it }
+                        sJson.put(channelLogin, sJson.optLong(channelLogin, 0) + op.ms)
+                        val sdJson = streamerDaysJson ?: JSONObject(prefs.getString(STREAMER_DAYS, null) ?: "{}").also { streamerDaysJson = it }
+                        addToDay(sdJson, day, channelLogin, op.ms)
+                        if (!op.channelName.isNullOrBlank()) {
+                            val nJson = namesJson ?: JSONObject(prefs.getString(NAMES, null) ?: "{}").also { namesJson = it }
+                            nJson.put(channelLogin, op.channelName)
+                        }
+                        if (!op.channelImage.isNullOrBlank()) {
+                            val aJson = avatarsJson ?: JSONObject(prefs.getString(AVATARS, null) ?: "{}").also { avatarsJson = it }
+                            aJson.put(channelLogin, op.channelImage)
+                        }
+                        if (channelLogin == sessionLogin && now - sessionLastAt < 120_000L) {
+                            sessionMs += op.ms
+                        } else {
+                            sessionLogin = channelLogin
+                            sessionMs = op.ms
+                        }
+                        sessionLastAt = now
+                        if (sessionMs > longestMs) {
+                            longestMs = sessionMs
+                            longestLogin = channelLogin
+                            longestAt = now
+                            longestDirty = true
+                        }
+                    }
+                    if (!op.gameName.isNullOrBlank()) {
+                        val gdJson = gameDaysJson ?: JSONObject(prefs.getString(GAME_DAYS, null) ?: "{}").also { gameDaysJson = it }
+                        addToDay(gdJson, day, op.gameName, op.ms)
+                        if (!op.gameId.isNullOrBlank()) {
+                            val giJson = gameIdsJson ?: JSONObject(prefs.getString(GAME_IDS, null) ?: "{}").also { gameIdsJson = it }
+                            giJson.put(op.gameName, op.gameId)
+                        }
+                    }
+                }
+                is PendingOp.Increment -> {
+                    val cur = intCounters[op.key] ?: prefs.getInt(op.key, 0)
+                    intCounters[op.key] = cur + 1
+                    if (op.daysKey != null) {
+                        val dJson = daysCounters.getOrPut(op.daysKey) {
+                            JSONObject(prefs.getString(op.daysKey, null) ?: "{}")
+                        }
+                        prune(addTo(dJson, dayKey(op.now), 1))
+                    }
+                }
+                is PendingOp.ProxyUse -> {
+                    val pJson = proxiesJson ?: JSONObject(prefs.getString(PROXIES, null) ?: "{}").also { proxiesJson = it }
+                    pJson.put(op.name, pJson.optInt(op.name, 0) + 1)
+                }
+            }
+        }
+
+        prefs.edit {
+            if (needSince) putLong(SINCE, System.currentTimeMillis())
+            watchMs?.let { putLong(WATCH_MS, it) }
+            daysJson?.let { putString(DAYS, it.toString()) }
+            hoursArr?.let { putString(HOURS, it.toString()) }
+            streamersJson?.let { putString(STREAMERS, it.toString()) }
+            streamerDaysJson?.let { putString(STREAMER_DAYS, it.toString()) }
+            namesJson?.let { putString(NAMES, it.toString()) }
+            avatarsJson?.let { putString(AVATARS, it.toString()) }
+            gameDaysJson?.let { putString(GAME_DAYS, it.toString()) }
+            gameIdsJson?.let { putString(GAME_IDS, it.toString()) }
+            proxiesJson?.let { putString(PROXIES, it.toString()) }
+            if (longestDirty) {
+                putLong(LONGEST_MS, longestMs)
+                longestLogin?.let { putString(LONGEST_LOGIN, it) }
+                putLong(LONGEST_AT, longestAt)
+            }
+            for ((k, v) in intCounters) putInt(k, v)
+            for ((k, v) in daysCounters) putString(k, v.toString())
+        }
+        if (notify) {
+            changes.value = System.nanoTime()
+        }
     }
 
     private fun ensureSince(context: Context) {
@@ -83,61 +259,18 @@ object TvStats {
         gameName: String? = null,
         channelImage: String? = null,
     ) {
-        ensureSince(context)
-        val prefs = prefs(context)
-        val now = System.currentTimeMillis()
-        val day = dayKey(now)
-        prefs.edit {
-            putLong(WATCH_MS, prefs.getLong(WATCH_MS, 0) + ms)
-            // by day
-            putString(DAYS, addTo(JSONObject(prefs.getString(DAYS, null) ?: "{}"), day, ms).let { prune(it) }.toString())
-            // by hour of the week (monday 0h = 0)
-            val hours = JSONArray(prefs.getString(HOURS, null) ?: "[]")
-            val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now }
-            val weekday = (calendar.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
-            val index = weekday * 24 + calendar.get(java.util.Calendar.HOUR_OF_DAY)
-            val filled = JSONArray().apply { for (i in 0 until 168) put(if (i < hours.length()) hours.optLong(i, 0) else 0L) }
-            filled.put(index, filled.optLong(index, 0) + ms)
-            putString(HOURS, filled.toString())
-            if (!channelLogin.isNullOrBlank()) {
-                val streamers = JSONObject(prefs.getString(STREAMERS, null) ?: "{}")
-                streamers.put(channelLogin, streamers.optLong(channelLogin, 0) + ms)
-                putString(STREAMERS, streamers.toString())
-                putString(STREAMER_DAYS, addToDay(JSONObject(prefs.getString(STREAMER_DAYS, null) ?: "{}"), day, channelLogin, ms).toString())
-                if (!channelName.isNullOrBlank()) {
-                    val names = JSONObject(prefs.getString(NAMES, null) ?: "{}")
-                    names.put(channelLogin, channelName)
-                    putString(NAMES, names.toString())
-                }
-                if (!channelImage.isNullOrBlank()) {
-                    val avatars = JSONObject(prefs.getString(AVATARS, null) ?: "{}")
-                    avatars.put(channelLogin, channelImage)
-                    putString(AVATARS, avatars.toString())
-                }
-                // the longest session: the same channel watched without a stop
-                if (channelLogin == sessionLogin && now - sessionLastAt < 120_000L) {
-                    sessionMs += ms
-                } else {
-                    sessionLogin = channelLogin
-                    sessionMs = ms
-                }
-                sessionLastAt = now
-                if (sessionMs > prefs.getLong(LONGEST_MS, 0)) {
-                    putLong(LONGEST_MS, sessionMs)
-                    putString(LONGEST_LOGIN, channelLogin)
-                    putLong(LONGEST_AT, now)
-                }
-            }
-            if (!gameName.isNullOrBlank()) {
-                putString(GAME_DAYS, addToDay(JSONObject(prefs.getString(GAME_DAYS, null) ?: "{}"), day, gameName, ms).toString())
-                if (!gameId.isNullOrBlank()) {
-                    val ids = JSONObject(prefs.getString(GAME_IDS, null) ?: "{}")
-                    ids.put(gameName, gameId)
-                    putString(GAME_IDS, ids.toString())
-                }
-            }
-        }
-        changes.value = System.nanoTime()
+        enqueueLocked(
+            context,
+            PendingOp.WatchTime(
+                now = System.currentTimeMillis(),
+                channelLogin = channelLogin,
+                channelName = channelName,
+                ms = ms,
+                gameId = gameId,
+                gameName = gameName,
+                channelImage = channelImage,
+            ),
+        )
     }
 
     @Synchronized
@@ -171,6 +304,9 @@ object TvStats {
     /** Everything counted forgotten (the button of the page of the statistics), counted again from now. */
     @Synchronized
     fun reset(context: Context) {
+        pendingFlushJob?.cancel()
+        pendingFlushJob = null
+        pendingOps.clear()
         prefs(context).edit { clear() }
         sessionLogin = null
         sessionMs = 0L
@@ -184,24 +320,11 @@ object TvStats {
         if (name.isNullOrBlank()) {
             return
         }
-        ensureSince(context)
-        val prefs = prefs(context)
-        val proxies = JSONObject(prefs.getString(PROXIES, null) ?: "{}")
-        proxies.put(name, proxies.optInt(name, 0) + 1)
-        prefs.edit { putString(PROXIES, proxies.toString()) }
-        changes.value = System.nanoTime()
+        enqueueLocked(context, PendingOp.ProxyUse(name))
     }
 
     private fun increment(context: Context, key: String, daysKey: String? = null) {
-        ensureSince(context)
-        val prefs = prefs(context)
-        prefs.edit {
-            putInt(key, prefs.getInt(key, 0) + 1)
-            if (daysKey != null) {
-                putString(daysKey, prune(addTo(JSONObject(prefs.getString(daysKey, null) ?: "{}"), dayKey(System.currentTimeMillis()), 1)).toString())
-            }
-        }
-        changes.value = System.nanoTime()
+        enqueueLocked(context, PendingOp.Increment(key, daysKey, System.currentTimeMillis()))
     }
 
     class Ranked(val key: String, val name: String, val ms: Long, val image: String?)
@@ -233,7 +356,9 @@ object TvStats {
         val since: Long,
     )
 
+    @Synchronized
     fun detail(context: Context, days: Int?): Detail {
+        flushPendingLocked(context.applicationContext, notify = false)
         val prefs = prefs(context)
         val now = System.currentTimeMillis()
         val dayMs = 86_400_000L
@@ -312,7 +437,9 @@ object TvStats {
         )
     }
 
+    @Synchronized
     fun read(context: Context): Snapshot {
+        flushPendingLocked(context.applicationContext, notify = false)
         val prefs = prefs(context)
         val streamers = JSONObject(prefs.getString(STREAMERS, null) ?: "{}")
         val names = JSONObject(prefs.getString(NAMES, null) ?: "{}")

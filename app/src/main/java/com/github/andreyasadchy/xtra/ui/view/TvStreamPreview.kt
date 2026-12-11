@@ -134,7 +134,7 @@ class TvStreamPreview(
                         stop()
                         return
                     }
-                    textureView.animate().alpha(1f).setDuration(300).start()
+                    textureView.animate().alpha(1f).setDuration(150).start()
                     onCard?.invoke(card)
                     onPlaying?.invoke(true)
                     if (!inPlayer) {
@@ -177,8 +177,13 @@ class TvStreamPreview(
         adGuardCancel = null
         adGuardListener?.let { player?.removeListener(it) }
         adGuardListener = null
-        player?.stop()
-        player?.clearVideoSurface()
+        if (TvUi.isLowRamDevice(recyclerView.context)) {
+            player?.release()
+            player = null
+        } else {
+            player?.stop()
+            player?.clearVideoSurface()
+        }
         textureView?.let { (it.parent as? FrameLayout)?.removeView(it) }
         textureView = null
         thumbnailResize?.let { (view, listener) -> view.removeOnLayoutChangeListener(listener) }

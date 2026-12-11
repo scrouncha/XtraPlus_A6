@@ -560,12 +560,33 @@ class TvSeekPreview(
         container.postDelayed(videoPumpRunnable, 240L)
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun showVideo(position: Long) {
         val url = videoBase ?: return
         val player = videoPlayer ?: run {
+            val app = container.context.applicationContext as com.github.andreyasadchy.xtra.XtraApp
             val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(container.context)
                 .setEnableDecoderFallback(true)
+            val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    /* minBufferMs = */ 1_500,
+                    /* maxBufferMs = */ 4_000,
+                    /* bufferForPlaybackMs = */ 250,
+                    /* bufferForPlaybackAfterRebufferMs = */ 250,
+                )
+                .build()
+            val dsFactory = com.github.andreyasadchy.xtra.player.lowlatency.OkHttpDataSource.Factory(
+                app.xtraModule.okHttpClient.value,
+                null,
+                null,
+                null,
+                null,
+            ) { false }
+            val mediaSourceFactory = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dsFactory)
+                .setAllowChunklessPreparation(true)
             ExoPlayer.Builder(container.context, renderersFactory)
+                .setLoadControl(loadControl)
+                .setMediaSourceFactory(mediaSourceFactory)
                 .setVideoChangeFrameRateStrategy(androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
                 .build().also { player ->
                     val texture = TextureView(container.context)
@@ -612,6 +633,9 @@ class TvSeekPreview(
                     player.prepare()
                     videoPlayer = player
                 }
+        }
+        if (player.playbackState == Player.STATE_IDLE) {
+            player.prepare()
         }
         val windowDuration = player.duration.takeIf { it > 0 }
         val targetPos = if (windowDuration != null) position.coerceIn(0, windowDuration) else position
@@ -679,7 +703,11 @@ class TvSeekPreview(
         seekInfoBox.visibility = View.GONE
         if (videoPlayer != null) {
             container.removeCallbacks(releaseAction)
-            container.postDelayed(releaseAction, 15_000L)
+            if (com.github.andreyasadchy.xtra.ui.view.TvUi.isLowRamDevice(container.context)) {
+                releaseVideo()
+            } else {
+                container.postDelayed(releaseAction, 15_000L)
+            }
         }
     }
 

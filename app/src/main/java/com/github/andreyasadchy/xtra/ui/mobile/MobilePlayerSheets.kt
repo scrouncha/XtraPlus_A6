@@ -458,7 +458,12 @@ internal object MobilePlayerSheets {
                 if (finalUrl != null) {
                     clipUrl = finalUrl
                 } else {
-                    TvToast.makeText(context, context.getString(R.string.tv_clip_failed, result.error ?: "ERROR"), Toast.LENGTH_LONG).show()
+                    val toastText = if (TwitchApiHelper.isTvCodeLoginError(context, result.error)) {
+                        context.getString(R.string.tv_code_login_required_toast)
+                    } else {
+                        context.getString(R.string.tv_clip_failed, result.error ?: "ERROR")
+                    }
+                    TvToast.makeText(context, toastText, Toast.LENGTH_LONG).show()
                     dismiss()
                 }
             }
@@ -566,6 +571,7 @@ internal object MobilePlayerSheets {
             var busy by remember { mutableStateOf(false) }
             var promptReward by remember { mutableStateOf<GraphQLRepository.CustomRewardItem?>(null) }
             var promptInput by remember { mutableStateOf("") }
+            val webLoginOnly = remember { TwitchApiHelper.isWebLoginOnly(context) }
 
             LaunchedEffect(refreshTick) {
                 loading = true
@@ -613,6 +619,23 @@ internal object MobilePlayerSheets {
                     )
                     if (loading) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    }
+                }
+
+                if (webLoginOnly) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = context.getString(R.string.tv_code_login_required_banner),
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        )
                     }
                 }
 
@@ -690,11 +713,15 @@ internal object MobilePlayerSheets {
                                                 prompt = activePrompt.prompt,
                                                 textInput = msg,
                                             )
+                                            val isCodeErr = !res.success && TwitchApiHelper.isTvCodeLoginError(context, res.errorCode)
                                             TvToast.makeText(
                                                 context,
-                                                if (res.success) context.getString(R.string.tv_points_redeemed_ok, activePrompt.title)
-                                                else context.getString(R.string.tv_points_redeem_failed, res.errorCode ?: "ERROR"),
-                                                Toast.LENGTH_SHORT,
+                                                when {
+                                                    res.success -> context.getString(R.string.tv_points_redeemed_ok, activePrompt.title)
+                                                    isCodeErr -> context.getString(R.string.tv_code_login_required_toast)
+                                                    else -> context.getString(R.string.tv_points_redeem_failed, res.errorCode ?: "ERROR")
+                                                },
+                                                if (isCodeErr) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
                                             ).show()
                                             busy = false
                                             refreshTick++
@@ -717,8 +744,20 @@ internal object MobilePlayerSheets {
                         onClick = {
                             busy = true
                             scope.launch {
-                                repo.loadClaimPoints(networkLibrary, TwitchApiHelper.getGQLAccountHeaders(context), resolvedChannelId, claimId)
-                                TvToast.makeText(context, R.string.tv_points_bonus_claimed, Toast.LENGTH_SHORT).show()
+                                val res = runCatching {
+                                    repo.loadClaimPoints(networkLibrary, TwitchApiHelper.getGQLAccountHeaders(context), resolvedChannelId, claimId)
+                                }.getOrNull()
+                                val errMsg = res?.errors?.firstOrNull()?.message
+                                if (!errMsg.isNullOrBlank()) {
+                                    val toastText = if (TwitchApiHelper.isTvCodeLoginError(context, errMsg)) {
+                                        context.getString(R.string.tv_code_login_required_toast)
+                                    } else {
+                                        errMsg
+                                    }
+                                    TvToast.makeText(context, toastText, Toast.LENGTH_LONG).show()
+                                } else {
+                                    TvToast.makeText(context, R.string.tv_points_bonus_claimed, Toast.LENGTH_SHORT).show()
+                                }
                                 busy = false
                                 refreshTick++
                             }
@@ -770,11 +809,15 @@ internal object MobilePlayerSheets {
                                                     prompt = reward.prompt,
                                                     textInput = null,
                                                 )
+                                                val isCodeErr = !res.success && TwitchApiHelper.isTvCodeLoginError(context, res.errorCode)
                                                 TvToast.makeText(
                                                     context,
-                                                    if (res.success) context.getString(R.string.tv_points_redeemed_ok, reward.title)
-                                                    else context.getString(R.string.tv_points_redeem_failed, res.errorCode ?: "ERROR"),
-                                                    Toast.LENGTH_SHORT,
+                                                    when {
+                                                        res.success -> context.getString(R.string.tv_points_redeemed_ok, reward.title)
+                                                        isCodeErr -> context.getString(R.string.tv_code_login_required_toast)
+                                                        else -> context.getString(R.string.tv_points_redeem_failed, res.errorCode ?: "ERROR")
+                                                    },
+                                                    if (isCodeErr) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
                                                 ).show()
                                                 busy = false
                                                 refreshTick++
@@ -876,6 +919,8 @@ internal object MobilePlayerSheets {
                                                     if (res == GraphQLRepository.DropClaimResult.CLAIMED || res == GraphQLRepository.DropClaimResult.ALREADY_CLAIMED) {
                                                         claimedKeys = claimedKeys + setOf(drop.dropId, instanceId)
                                                         TvToast.makeText(context, context.getString(R.string.tv_points_redeemed_ok, drop.dropName), Toast.LENGTH_SHORT).show()
+                                                    } else if (TwitchApiHelper.isWebLoginOnly(context)) {
+                                                        TvToast.makeText(context, R.string.tv_code_login_required_toast, Toast.LENGTH_LONG).show()
                                                     }
                                                     busy = false
                                                     refreshTick++
@@ -954,6 +999,7 @@ internal object MobilePlayerSheets {
             var busy by remember { mutableStateOf(false) }
 
             val userId = remember { context.tokenPrefs().getString(C.USER_ID, null)?.takeIf { it.isNotBlank() } }
+            val webLoginOnly = remember { TwitchApiHelper.isWebLoginOnly(context) }
 
             LaunchedEffect(channelLogin) {
                 if (!channelLogin.isNullOrBlank()) {
@@ -987,6 +1033,22 @@ internal object MobilePlayerSheets {
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                }
+                if (webLoginOnly) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = context.getString(R.string.tv_code_login_required_banner),
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
 
@@ -1066,6 +1128,15 @@ internal object MobilePlayerSheets {
                                             onOptimisticPollUpdate(
                                                 Poll(p.id, p.title, p.status, updated, totalVotes + 1, p.remainingMilliseconds, p.pointsVotingEnabled, p.pointsPerVote)
                                             )
+                                            TvToast.makeText(context, R.string.tv_poll_vote_sent, Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            val isCodeErr = TwitchApiHelper.isTvCodeLoginError(context, res.errorCode)
+                                            TvToast.makeText(
+                                                context,
+                                                if (isCodeErr) context.getString(R.string.tv_code_login_required_toast)
+                                                else context.getString(R.string.tv_poll_vote_failed, res.errorCode ?: "ERROR"),
+                                                if (isCodeErr) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                                            ).show()
                                         }
                                     }
                                 },
@@ -1182,6 +1253,23 @@ internal object MobilePlayerSheets {
                                             onOptimisticPredictionUpdate(
                                                 Prediction(pred.id, pred.createdAt, updatedOutcomes, pred.predictionWindowSeconds, pred.status, pred.title, pred.winningOutcomeId)
                                             )
+                                            TvToast.makeText(
+                                                context,
+                                                context.getString(R.string.tv_prediction_bet_sent, nf.format(betAmount), outcome.title.orEmpty()),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        } else {
+                                            val isCodeErr = TwitchApiHelper.isTvCodeLoginError(context, res.errorCode)
+                                            val isTosErr = res.errorCode.equals("MUST_ACCEPT_TOS", ignoreCase = true)
+                                            TvToast.makeText(
+                                                context,
+                                                when {
+                                                    isCodeErr -> context.getString(R.string.tv_code_login_required_toast)
+                                                    isTosErr -> context.getString(R.string.tv_prediction_must_accept_tos)
+                                                    else -> context.getString(R.string.tv_prediction_bet_failed, res.errorCode ?: "ERROR")
+                                                },
+                                                if (isCodeErr || isTosErr) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                                            ).show()
                                         }
                                     }
                                 },

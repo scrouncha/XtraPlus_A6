@@ -292,6 +292,13 @@
             android:title="@string/tv_about_changelog"
             app:singleLineTitle="false" />
 
+        <Preference
+            android:icon="@drawable/tv_ic_person"
+            android:key="about_contributors"
+            android:summary="@string/about_contributors_summary"
+            android:title="@string/about_contributors"
+            app:singleLineTitle="false" />
+
     </PreferenceCategory>
 
 </androidx.preference.PreferenceScreen>

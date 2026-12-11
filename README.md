@@ -13,16 +13,18 @@ One single APK adapts automatically to your device — bringing a dedicated remo
 
 ## Download
 
-Get the latest APK from the [Releases](https://github.com/razeNFR/XtraPlus/releases/latest) page.
+> **Android TV / Fire TV quick install (Downloader app):** enter code **`8750269`** (`aftv.news/8750269`) to always download the latest XtraPlus APK automatically.
 
-- **On Android TV**: install via the **Downloader** app (or any file manager) and allow installing unknown apps, or from a computer with `adb install XtraPlus.apk`.
+Or grab the APK directly from the [Releases](https://github.com/razeNFR/XtraPlus/releases/latest) page:
+
+- **On Android TV**: open the **Downloader** app and enter code **`8750269`** (allow installing unknown apps when prompted), or install from a computer with `adb install XtraPlus-latest.apk`.
 - **On Mobile**: download and open the APK directly on your phone or tablet.
 - **Note**: **XtraPlus** keeps its own package ID (`com.github.razenfr.xtratv`), so it installs alongside the original Xtra and upgrades seamlessly over previous Xtra TV versions without losing your accounts or settings. If an uncertified Android TV box opens in mobile mode (or vice-versa), you can switch manually in **Settings → Interface → Interface mode**.
 
 ## Features
 
 ### Shared (Android TV & Mobile)
-- **Built-in Ad Blocker (`Swap+`, `Swap / VAFT`, `VOD` & Proxies)**: Seamless ad replacement inside the main player while preserving **1440p / HEVC / AV1** (`Swap+`), ongoing ad-free live VOD playback (`VOD`), classic backup swap, and custom/public proxy support with automatic fallback.
+- **Built-in Ad Blocker (`Swap+`, `Swap / VAFT`, `VOD` & Proxies)**: Smooth 1080p60 ad replacement inside the main player (`Swap+`), **1440p / 4K (HEVC / AV1)** ad-free playback via classic backup swap (`Swap / VAFT`) or active live VOD (`VOD`), and custom/public HTTP, HTTPS & SOCKS proxy support with automatic fallback.
 - **Up to 1440p60 - 4K (Enhanced Broadcasting)**: Plays the highest available stream quality automatically on Wi-Fi / Ethernet, with **audio normalization** and **DMCA-muted VOD audio recovery**.
 - **Live DVR & Sub-only VODs**: Rewind any live broadcast on the timeline and jump straight back to live, watch subscriber-only VODs, and sync your watch history.
 - **Multi-Account Support & Backup**: Switch between multiple Twitch accounts (or browse anonymously), and back up/restore settings locally or over Wi-Fi via QR code.
@@ -36,17 +38,19 @@ Get the latest APK from the [Releases](https://github.com/razeNFR/XtraPlus/relea
 ### Modernized Mobile Experience
 - **Material 3 Mobile UI**: Clean Dark, **AMOLED** (pure black), Light, and Dynamic themes paired with an independent **Accent color** (tinting streamer names, switches, tabs, navigation bar, and a subtle top ambient glow).
 - **Touch-First Controls**: Modernized player HUD with quality/viewer/uptime pills, **Live DVR rewind**, native Material 3 Bottom Sheets (Accounts, Adblock & Proxies, Polls, Channel Points, Stats), long-press quick actions everywhere, and uninterrupted playback when browsing settings or switching apps.
+- **Chromecast / Google Cast**: Send live streams and clips to a Chromecast or Google Cast TV and use the phone as the remote, with chat; playback continues on the TV with an in-app mini controller after closing the player.
 
 ## Log in
 
-- **On TV**: use a **code on twitch.tv/activate** from a phone or computer, or sign in through the **Twitch login page** inside the app.
-- **On Mobile**: tap the account avatar in the top bar to sign in, add multiple accounts, or browse in guest mode.
+- **Code Login (`twitch.tv/activate`)**: Required for **Channel Points** (auto-claim & custom rewards), **Twitch Drops** (auto-claim & manual claim), **Polls**, **Predictions**, and **Clip creation**.
+- **Web Login (Twitch login page)**: Required for **1440p / 4K (Enhanced Broadcasting)** live streams.
+- **Best setup**: Sign in with **both** methods on the same account (on TV or Mobile via the account avatar / Settings → Accounts) to unlock every feature at once.
 
 ## 1440p - 4K (Enhanced Broadcasting)
 
 Twitch only serves 1440p - 4K streams to its website client with a logged-in account. To enable them:
-1. Log in with your Twitch account using the **Twitch login page** in the app (code login does not grant 1440p - 4K).
-2. Public proxies stop at 1080p: use the built-in ad blocker (**Swap+**, **Swap**, or **VOD**), or your own 1440p-capable proxy.
+1. Log in with your Twitch account using the **Twitch login page** in the app (code login alone does not grant 1440p - 4K).
+2. Public proxies and **Swap+** cap at 1080p60: use **Swap / VAFT** or **VOD** adblock mode, or your own 1440p-capable proxy.
 3. Keep **"Include token for streams"** enabled (default).
 4. Your device must support **H.265 (HEVC)** or **AV1** hardware decoding.
 

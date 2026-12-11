@@ -10,7 +10,9 @@ import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,6 +40,7 @@ object TvVodHistorySync {
     private const val MIN_PULL_INTERVAL_MS = 20_000L
     private const val PERIODIC_PUSH_INTERVAL_MS = 45_000L
     private const val LIVE_SESSION_FLUSH_INTERVAL_MS = 60_000L
+    private const val LIVE_SESSION_DEBOUNCE_MS = 4_500L
     private const val STREAM_START_MATCH_WINDOW_MS = 20 * 60_000L
     private const val MAX_DISMISSED_ENTRIES = 120
     private const val MAX_LIVE_SESSIONS = 160
@@ -67,6 +70,8 @@ object TvVodHistorySync {
     private var cachedLiveSessionsAccountKey: String? = null
     private var cachedLiveSessions: MutableList<LiveSessionEntry>? = null
     private var lastLiveSessionFlushAtMs = 0L
+    private var liveSessionsDirty = false
+    private var pendingLiveSessionsFlushJob: Job? = null
 
     fun isEnabled(context: Context): Boolean {
         val prefs = context.prefs()
@@ -225,12 +230,18 @@ object TvVodHistorySync {
 
     @Synchronized
     private fun loadLiveSessionsLocked(context: Context): MutableList<LiveSessionEntry> {
-        val key = liveSessionsKey(context)
+        val appCtx = context.applicationContext
+        val key = liveSessionsKey(appCtx)
         val cached = cachedLiveSessions
         if (cached != null && cachedLiveSessionsAccountKey == key) {
             return cached
         }
-        val raw = context.prefs().getString(key, null)
+        if (liveSessionsDirty && cached != null && cachedLiveSessionsAccountKey != null) {
+            pendingLiveSessionsFlushJob?.cancel()
+            pendingLiveSessionsFlushJob = null
+            persistLiveSessionsLocked(appCtx, cachedLiveSessionsAccountKey!!, cached)
+        }
+        val raw = appCtx.prefs().getString(key, null)
         val loaded = mutableListOf<LiveSessionEntry>()
         if (!raw.isNullOrBlank()) {
             runCatching {
@@ -266,7 +277,7 @@ object TvVodHistorySync {
     }
 
     @Synchronized
-    private fun persistLiveSessionsLocked(context: Context, sessions: List<LiveSessionEntry>) {
+    private fun persistLiveSessionsLocked(context: Context, key: String, sessions: List<LiveSessionEntry>) {
         val arr = JSONArray()
         sessions
             .sortedByDescending { it.lastSeenAtMs }
@@ -282,10 +293,34 @@ object TvVodHistorySync {
                 if (!e.archiveVideoId.isNullOrBlank()) o.put("v", e.archiveVideoId)
                 arr.put(o)
             }
-        context.prefs().edit {
-            putString(liveSessionsKey(context), arr.toString())
+        context.applicationContext.prefs().edit {
+            putString(key, arr.toString())
         }
         lastLiveSessionFlushAtMs = System.currentTimeMillis()
+        liveSessionsDirty = false
+    }
+
+    @Synchronized
+    private fun scheduleLiveSessionsFlushLocked(appCtx: Context) {
+        liveSessionsDirty = true
+        pendingLiveSessionsFlushJob?.cancel()
+        pendingLiveSessionsFlushJob = syncScope.launch {
+            delay(LIVE_SESSION_DEBOUNCE_MS)
+            flushPendingLiveSessions(appCtx)
+        }
+    }
+
+    /**
+     * Flushes any debounced live session entries to disk immediately (called on app stop and backup export).
+     */
+    @Synchronized
+    fun flushPendingLiveSessions(context: Context) {
+        pendingLiveSessionsFlushJob?.cancel()
+        pendingLiveSessionsFlushJob = null
+        if (!liveSessionsDirty) return
+        val key = cachedLiveSessionsAccountKey ?: return
+        val sessions = cachedLiveSessions ?: return
+        persistLiveSessionsLocked(context.applicationContext, key, sessions)
     }
 
     /**
@@ -372,7 +407,7 @@ object TvVodHistorySync {
         }
 
         if (forcePersist || metadataEnriched || now - lastLiveSessionFlushAtMs >= LIVE_SESSION_FLUSH_INTERVAL_MS) {
-            persistLiveSessionsLocked(appCtx, sessions)
+            scheduleLiveSessionsFlushLocked(appCtx)
         }
     }
 

@@ -28,6 +28,8 @@
 }
 
 -keep class com.github.andreyasadchy.xtra.util.PlayServicesCronetProvider { *; }
+# created by the Cast SDK by name from the manifest meta-data
+-keep class com.github.andreyasadchy.xtra.cast.CastOptionsProvider { <init>(); }
 -keep public class org.chromium.net.* {
     !private *;
     *;

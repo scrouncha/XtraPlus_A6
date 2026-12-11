@@ -908,6 +908,8 @@ fun ChatComposer(
     onDismiss: (() -> Unit)? = null,
     onOpenQr: (() -> Unit)? = null,
     qrConnectedCount: Int = 0,
+    replyLabel: String? = null,
+    onClearReply: (() -> Unit)? = null,
     onSend: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf(initialText) }
@@ -1083,6 +1085,54 @@ fun ChatComposer(
                         )
                     }
                     Spacer(Modifier.height(10.dp))
+                }
+                if (!replyLabel.isNullOrBlank()) {
+                    val clearInteraction = remember { MutableInteractionSource() }
+                    val clearFocused by clearInteraction.collectIsFocusedAsState()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .offset { IntOffset(pillLeftPx.roundToInt(), 0) }
+                            .width(with(density) { pillWidthPx.toDp() })
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xEE181722))
+                            .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
+                            .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    ) {
+                        androidx.tv.material3.Text(
+                            text = "↳ $replyLabel",
+                            color = Color(0xFFF2F0FA),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (onClearReply != null) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(if (clearFocused) MaterialTheme.colorScheme.primary else Color(0x28FFFFFF))
+                                    .clickable(
+                                        interactionSource = clearInteraction,
+                                        indication = null,
+                                        onClick = {
+                                            onClearReply()
+                                            runCatching { requester.requestFocus() }
+                                        },
+                                    ),
+                            ) {
+                                androidx.tv.material3.Text(
+                                    text = "✕",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
                 }
                 val accentHalo = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
                 Box(

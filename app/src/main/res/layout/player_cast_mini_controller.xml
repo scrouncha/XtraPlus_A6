@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Cast mini controller (not named cast_mini_controller: that is the layout of the Cast library itself): inflated by MainActivity only once a CastContext exists. The fragment reads its buttons
+     from these attributes (it cannot be created from code). -->
+<androidx.fragment.app.FragmentContainerView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/castMiniControllerFragment"
+    android:name="com.google.android.gms.cast.framework.media.widget.MiniControllerFragment"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    app:castShowImageThumbnail="true" />

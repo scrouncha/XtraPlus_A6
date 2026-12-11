@@ -25,6 +25,13 @@
         android:orientation="vertical"
         app:layout_constraintBottom_toBottomOf="parent">
 
+        <!-- Google Cast mini controller (mobile UI only): what is cast, once the player is closed -->
+        <FrameLayout
+            android:id="@+id/castMiniController"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
         <com.google.android.material.divider.MaterialDivider
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

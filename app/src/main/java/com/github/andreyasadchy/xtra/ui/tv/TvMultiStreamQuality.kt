@@ -173,10 +173,24 @@ object TvMultiStreamQuality {
         else -> context.getString(R.string.tv_multistream_quality_high)
     }
 
+    fun isCompatDecoderEnabled(context: Context): Boolean =
+        context.prefs().getBoolean(C.TV_MULTISTREAM_COMPAT_DECODER, false)
+
+    /** Secondary tile cap in compatibility mode (software AVC decode): 480p30 for 2-3 streams, 360p30 for 4+. */
+    fun compatSecondaryCap(streamCount: Int): CapSpec = when {
+        streamCount >= 4 -> CapSpec(maxHeight = 360, maxFrameRate = 32)
+        else -> CapSpec(maxHeight = 480, maxFrameRate = 32)
+    }
+
     fun summary(context: Context): String {
         val prof = profile(context)
         val caps = capsForProfile(context, prof)
-        return "${profileLabel(context, prof)} (${capLabel(context, caps.c2)} · ${capLabel(context, caps.c3)} · ${capLabel(context, caps.c4)} · ${capLabel(context, caps.c5)} · ${capLabel(context, caps.c6)})"
+        val base = "${profileLabel(context, prof)} (${capLabel(context, caps.c2)} · ${capLabel(context, caps.c3)} · ${capLabel(context, caps.c4)} · ${capLabel(context, caps.c5)} · ${capLabel(context, caps.c6)})"
+        return if (isCompatDecoderEnabled(context)) {
+            "$base · ${context.getString(R.string.tv_multistream_compat_decoder_short)}"
+        } else {
+            base
+        }
     }
 
     fun showPanel(
@@ -184,6 +198,7 @@ object TvMultiStreamQuality {
         streamTitle: String? = null,
         initialStreamOverride: Int? = null,
         onStreamOverride: ((Int?) -> Unit)? = null,
+        onCompatDecoderChanged: ((Boolean) -> Unit)? = null,
         onChanged: () -> Unit = {},
     ) {
         val prefs = context.prefs()
@@ -191,6 +206,10 @@ object TvMultiStreamQuality {
         val capOptions = CAPS.map { capLabel(context, it) }
         val overrideCaps: List<Int?> = listOf(null) + CAPS
         val overrideOptions = listOf(context.getString(R.string.tv_multistream_quality_follow_profile)) + capOptions
+        val compatOptions = listOf(
+            context.getString(R.string.tv_multistream_compat_decoder_off),
+            context.getString(R.string.tv_multistream_compat_decoder_on),
+        )
 
         val s2Label = context.getString(R.string.tv_multistream_quality_streams_2)
         val s3Label = context.getString(R.string.tv_multistream_quality_streams_3)
@@ -206,6 +225,7 @@ object TvMultiStreamQuality {
             var c4 by remember { mutableIntStateOf(customCap4(context)) }
             var c5 by remember { mutableIntStateOf(customCap5(context)) }
             var c6 by remember { mutableIntStateOf(customCap6(context)) }
+            var compatDecoder by remember { mutableStateOf(isCompatDecoderEnabled(context)) }
             var streamOverride by remember { mutableStateOf(initialStreamOverride) }
             var resetTick by remember { mutableIntStateOf(0) }
 
@@ -309,8 +329,29 @@ object TvMultiStreamQuality {
                             onStreamOverride(chosen)
                         }
                     }
+                    SelectorRow(
+                        label = context.getString(R.string.tv_multistream_compat_decoder),
+                        options = compatOptions,
+                        selected = if (compatDecoder) 1 else 0,
+                    ) { idx ->
+                        val enabled = idx == 1
+                        if (compatDecoder != enabled) {
+                            compatDecoder = enabled
+                            prefs.edit { putBoolean(C.TV_MULTISTREAM_COMPAT_DECODER, enabled) }
+                            onCompatDecoderChanged?.invoke(enabled)
+                            onChanged()
+                        }
+                    }
+                    Text(
+                        text = context.getString(R.string.tv_multistream_compat_decoder_summary),
+                        fontSize = 12.sp,
+                        color = TvColors.secondaryText,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Spacer(Modifier.height(12.dp))
                     ButtonRow(label = context.getString(R.string.tv_reset)) {
+                        val wasCompat = compatDecoder
                         prefs.edit {
                             putString(C.TV_MULTISTREAM_QUALITY, PROFILE_HIGH)
                             putInt(C.TV_MULTISTREAM_Q_2, CAP_MAX)
@@ -318,6 +359,7 @@ object TvMultiStreamQuality {
                             putInt(C.TV_MULTISTREAM_Q_4, 720)
                             putInt(C.TV_MULTISTREAM_Q_5, 480)
                             putInt(C.TV_MULTISTREAM_Q_6, 480)
+                            putBoolean(C.TV_MULTISTREAM_COMPAT_DECODER, false)
                         }
                         currentProfile = PROFILE_HIGH
                         c2 = CAP_MAX
@@ -325,9 +367,13 @@ object TvMultiStreamQuality {
                         c4 = 720
                         c5 = 480
                         c6 = 480
+                        compatDecoder = false
                         if (streamOverride != null && onStreamOverride != null) {
                             streamOverride = null
                             onStreamOverride(null)
+                        }
+                        if (wasCompat) {
+                            onCompatDecoderChanged?.invoke(false)
                         }
                         resetTick++
                         onChanged()

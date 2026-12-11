@@ -194,6 +194,7 @@ internal fun TvWallpaper.showPanelImpl(
     }
 
     dialog.setOnDismissListener {
+        clearPreviewThumbCache()
         onPreviewClose?.invoke()
     }
 

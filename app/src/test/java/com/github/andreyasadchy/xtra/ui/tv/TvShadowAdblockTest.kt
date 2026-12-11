@@ -1869,7 +1869,165 @@ class TvShadowAdblockTest {
         assertEquals("1080p", TvShadowAdblock.formatShadowSourceLabel(null, 1080))
         assertEquals(null, TvShadowAdblock.formatShadowSourceLabel(null, 0))
     }
+
+    @Test
+    fun nonTailUriAnchorDoesNotJumpBackwardsInTimeDuringShadowSwitch() {
+        // Reproduces yassencore preroll logcat (14:21:11 -> 14:21:12):
+        // Shadow #1 served 13:21:01..13:21:09 (lastEnd = 13:21:11.275Z).
+        // Shadow #2 matches an older URI at index 0 (13:21:01) followed by re-signed URIs at 13:21:03..13:21:11.
+        // Previously, matching index 0 blindly re-inserted 13:21:03 (deltaMs = -8000ms)!
+        val window = TvShadowAdblock.ContinuityWindow()
+        val shadow1Url = "https://shadow-a.hls.ttvnw.net/v1/playlist/yassencore_s1.m3u8"
+        val shadow2Url = "https://shadow-b.hls.ttvnw.net/v1/playlist/yassencore_s2.m3u8"
+        val adPrimary = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-MEDIA-SEQUENCE:670
+            #EXT-X-DATERANGE:ID="stitched-ad-670",CLASS="twitch-stitched-ad",START-DATE="2026-12-03T13:21:01.000Z",DURATION=15.0
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:01.000Z
+            #EXTINF:2.000,Amazon|ad_670
+            https://d2v02pertd.cloudfront.net/ad/ad_670.ts
+        """.trimIndent()
+        val shadow1 = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-MEDIA-SEQUENCE:673
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:01.275Z
+            #EXTINF:2.000,live
+            https://edge-a.hls.ttvnw.net/v1/segment/shared_old_673.ts
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:03.275Z
+            #EXTINF:2.000,live
+            https://edge-a.hls.ttvnw.net/v1/segment/s1_674.ts
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:05.275Z
+            #EXTINF:2.000,live
+            https://edge-a.hls.ttvnw.net/v1/segment/s1_675.ts
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:07.275Z
+            #EXTINF:2.000,live
+            https://edge-a.hls.ttvnw.net/v1/segment/s1_676.ts
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:09.275Z
+            #EXTINF:2.000,live
+            https://edge-a.hls.ttvnw.net/v1/segment/s1_677.ts
+        """.trimIndent()
+        TvShadowAdblock.processMediaPlaylistDecision(
+            variantUrl = primaryVariant1080Url,
+            primaryParsed = TvShadowAdblock.parseAndClassifyMediaPlaylist(primaryVariant1080Url, adPrimary),
+            primaryRawText = adPrimary,
+            window = window,
+            shadowPlaylist = TvShadowAdblock.parseAndClassifyMediaPlaylist(shadow1Url, shadow1),
+            shadowVariantUrl = shadow1Url,
+            shadowFresh = true,
+        )
+
+        val shadow2 = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-MEDIA-SEQUENCE:673
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:01.275Z
+            #EXTINF:2.000,live
+            https://edge-b.hls.ttvnw.net/v1/segment/shared_old_673.ts
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:03.275Z
+            #EXTINF:2.000,live
+            https://edge-b.hls.ttvnw.net/v1/segment/s2_674.ts
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:05.275Z
+            #EXTINF:2.000,live
+            https://edge-b.hls.ttvnw.net/v1/segment/s2_675.ts
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:07.275Z
+            #EXTINF:2.000,live
+            https://edge-b.hls.ttvnw.net/v1/segment/s2_676.ts
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:09.275Z
+            #EXTINF:2.000,live
+            https://edge-b.hls.ttvnw.net/v1/segment/s2_677.ts
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:21:11.275Z
+            #EXTINF:2.000,live
+            https://edge-b.hls.ttvnw.net/v1/segment/s2_678.ts
+        """.trimIndent()
+        val res = TvShadowAdblock.processMediaPlaylistDecision(
+            variantUrl = primaryVariant1080Url,
+            primaryParsed = TvShadowAdblock.parseAndClassifyMediaPlaylist(primaryVariant1080Url, adPrimary),
+            primaryRawText = adPrimary,
+            window = window,
+            shadowPlaylist = TvShadowAdblock.parseAndClassifyMediaPlaylist(shadow2Url, shadow2),
+            shadowVariantUrl = shadow2Url,
+            shadowFresh = true,
+        )
+
+        assertEquals("shadow", res.sourceUsed)
+        val splice = res.spliceEvent
+        assertTrue("Expected splice event with non-negative deltaMs, got $splice", splice != null && (splice.deltaMs ?: -1L) >= 0L)
+        assertTrue("Must pick forward segment s2_678.ts, not old s2_674.ts", res.outputPlaylist.contains("s2_678.ts"))
+        assertFalse("Must never re-inject 8s-old segment s2_674.ts", res.outputPlaylist.contains("s2_674.ts"))
+    }
+
+    @Test
+    fun uriAnchoredFmp4WithIdenticalOriginMapAcrossEdgesStaysSeamless() {
+        val window = TvShadowAdblock.ContinuityWindow()
+        val mapEdgeA = "#EXT-X-MAP:URI=\"https://primary-edge.hls.ttvnw.net/v1/segment/init_common_0.mp4?sig=aaa\""
+        val mapEdgeB = "#EXT-X-MAP:URI=\"https://shadow-edge.hls.ttvnw.net/v1/segment/init_common_0.mp4?sig=bbb\""
+
+        val cleanPrimary = """
+            #EXTM3U
+            #EXT-X-VERSION:6
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-MEDIA-SEQUENCE:6000
+            $mapEdgeA
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:30:00.000Z
+            #EXTINF:2.000,live
+            https://primary-edge.hls.ttvnw.net/v1/segment/seg_6000.m4s
+        """.trimIndent()
+        TvShadowAdblock.processMediaPlaylistDecision(
+            variantUrl = primaryVariant1080Url,
+            primaryParsed = TvShadowAdblock.parseAndClassifyMediaPlaylist(primaryVariant1080Url, cleanPrimary),
+            primaryRawText = cleanPrimary,
+            window = window,
+            shadowPlaylist = null,
+            shadowVariantUrl = null,
+            shadowFresh = false,
+        )
+
+        val ad = """
+            #EXTM3U
+            #EXT-X-VERSION:6
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-MEDIA-SEQUENCE:6001
+            $mapEdgeA
+            #EXT-X-DATERANGE:ID="stitched-ad-6001",CLASS="twitch-stitched-ad",START-DATE="2026-12-03T13:30:02.000Z",DURATION=15.0
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:30:02.000Z
+            #EXTINF:2.000,Amazon|ad_6001
+            https://d2v02pertd.cloudfront.net/ad/ad_6001.m4s
+        """.trimIndent()
+        val shadow = """
+            #EXTM3U
+            #EXT-X-VERSION:6
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-MEDIA-SEQUENCE:6000
+            $mapEdgeB
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:30:00.000Z
+            #EXTINF:2.000,live
+            https://shadow-edge.hls.ttvnw.net/v1/segment/seg_6000.m4s
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-03T13:30:02.000Z
+            #EXTINF:2.000,live
+            https://shadow-edge.hls.ttvnw.net/v1/segment/seg_6001.m4s
+        """.trimIndent()
+
+        val res = TvShadowAdblock.processMediaPlaylistDecision(
+            variantUrl = primaryVariant1080Url,
+            primaryParsed = TvShadowAdblock.parseAndClassifyMediaPlaylist(primaryVariant1080Url, ad),
+            primaryRawText = ad,
+            window = window,
+            shadowPlaylist = TvShadowAdblock.parseAndClassifyMediaPlaylist(shadowVariantUrl, shadow),
+            shadowVariantUrl = shadowVariantUrl,
+            shadowFresh = true,
+        )
+
+        assertEquals("shadow", res.sourceUsed)
+        assertEquals(false, res.spliceEvent?.discontinuityEmitted)
+        assertFalse(res.outputPlaylist.contains("#EXT-X-DISCONTINUITY\n"))
+    }
 }
+
 
 
 

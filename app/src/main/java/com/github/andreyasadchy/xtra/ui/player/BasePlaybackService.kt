@@ -65,6 +65,15 @@ abstract class BasePlaybackService : LifecycleService() {
     var started = false
     var loaded = false
 
+    /** The video plays on a Cast device, this player is its remote (ExoPlayer engine only). */
+    var castActive = false
+        protected set
+
+    open fun enterCastMode() {}
+
+    /** [resumePositionMs] null: back without playing locally (the player closes). */
+    open fun exitCastMode(resumePositionMs: Long?) {}
+
     private var saveStateJob: kotlinx.coroutines.Job? = null
 
     protected fun cancelPendingStateSave() {
@@ -184,14 +193,21 @@ abstract class BasePlaybackService : LifecycleService() {
         val connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
         val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
         val cellular = networkCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-        val defaultQuality = if (cellular) {
-            prefs().getString(C.PLAYER_DEFAULT_CELLULAR_QUALITY, "saved")
-        } else {
-            prefs().getString(C.PLAYER_DEFAULT_QUALITY, "saved")
-        }?.substringBefore(" ")
+        val resolution = resolveDefaultQualitySetting(
+            playbackType = type,
+            cellular = cellular,
+            liveDefault = prefs().getString(C.PLAYER_DEFAULT_QUALITY, "saved"),
+            cellularDefault = prefs().getString(C.PLAYER_DEFAULT_CELLULAR_QUALITY, "saved"),
+            vodDefault = prefs().getString(C.PLAYER_DEFAULT_VOD_QUALITY, "same"),
+        )
+        val defaultQuality = resolution.effectiveSetting?.substringBefore(" ")
         quality = when (defaultQuality) {
             "saved" -> {
-                val savedQuality = prefs().getString(C.PLAYER_QUALITY, "720p60")?.substringBefore(" ")
+                val savedQuality = if (resolution.useSeparateVodStorage) {
+                    prefs().getString(C.PLAYER_VOD_QUALITY, prefs().getString(C.PLAYER_QUALITY, "720p60"))
+                } else {
+                    prefs().getString(C.PLAYER_QUALITY, "720p60")
+                }?.substringBefore(" ")
                 when (savedQuality) {
                     VideoQuality.AUTO_QUALITY -> qualities?.find { it.name == VideoQuality.AUTO_QUALITY }
                     VideoQuality.SOURCE_QUALITY -> qualities?.find { it.name != VideoQuality.AUTO_QUALITY }
@@ -206,6 +222,21 @@ abstract class BasePlaybackService : LifecycleService() {
             VideoQuality.CHAT_ONLY_QUALITY -> qualities?.find { it.name == VideoQuality.CHAT_ONLY_QUALITY }
             else -> findQuality(defaultQuality)
         } ?: qualities?.firstOrNull()
+    }
+
+    protected fun persistSelectedQuality(qualityName: String?) {
+        if (qualityName.isNullOrBlank()) return
+        val connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
+        val cellular = networkCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        val targetKey = resolveQualitySaveKey(
+            playbackType = type,
+            cellular = cellular,
+            liveDefault = prefs().getString(C.PLAYER_DEFAULT_QUALITY, "saved"),
+            cellularDefault = prefs().getString(C.PLAYER_DEFAULT_CELLULAR_QUALITY, "saved"),
+            vodDefault = prefs().getString(C.PLAYER_DEFAULT_VOD_QUALITY, "same"),
+        ) ?: return
+        prefs().edit().putString(targetKey, qualityName).apply()
     }
 
     private fun findQuality(targetQualityString: String?): VideoQuality? {
@@ -223,6 +254,11 @@ abstract class BasePlaybackService : LifecycleService() {
         }
     }
 
+    data class QualitySettingResolution(
+        val effectiveSetting: String?,
+        val useSeparateVodStorage: Boolean,
+    )
+
     companion object {
         const val STREAM = "stream"
         const val VIDEO = "video"
@@ -231,5 +267,48 @@ abstract class BasePlaybackService : LifecycleService() {
 
         @Volatile
         var pendingImmediatePlaybackState: PlaybackState? = null
+
+        fun isVodType(playbackType: String?): Boolean =
+            playbackType == VIDEO || playbackType == CLIP
+
+        fun resolveDefaultQualitySetting(
+            playbackType: String?,
+            cellular: Boolean,
+            liveDefault: String?,
+            cellularDefault: String?,
+            vodDefault: String?,
+        ): QualitySettingResolution {
+            val useSeparateVod = isVodType(playbackType) && !vodDefault.isNullOrBlank() && vodDefault != "same"
+            val effective = when {
+                useSeparateVod -> vodDefault
+                cellular -> cellularDefault
+                else -> liveDefault
+            }
+            return QualitySettingResolution(
+                effectiveSetting = effective,
+                useSeparateVodStorage = useSeparateVod,
+            )
+        }
+
+        fun resolveQualitySaveKey(
+            playbackType: String?,
+            cellular: Boolean,
+            liveDefault: String?,
+            cellularDefault: String?,
+            vodDefault: String?,
+        ): String? {
+            val resolution = resolveDefaultQualitySetting(
+                playbackType = playbackType,
+                cellular = cellular,
+                liveDefault = liveDefault,
+                cellularDefault = cellularDefault,
+                vodDefault = vodDefault,
+            )
+            return when {
+                resolution.useSeparateVodStorage -> if (resolution.effectiveSetting == "saved") C.PLAYER_VOD_QUALITY else null
+                resolution.effectiveSetting == "saved" -> C.PLAYER_QUALITY
+                else -> null
+            }
+        }
     }
 }

@@ -512,7 +512,7 @@ object TvAccounts {
                         ) {
                             if (!acc.avatarUrl.isNullOrBlank()) {
                                 AsyncImage(
-                                    model = acc.avatarUrl,
+                                    model = com.github.andreyasadchy.xtra.ui.tv.home.rememberSizedImageRequest(acc.avatarUrl, 128, 128),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
